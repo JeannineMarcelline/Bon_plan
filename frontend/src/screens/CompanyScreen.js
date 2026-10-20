@@ -342,9 +342,20 @@ const [commentaireSignalement, setCommentaireSignalement] = useState('');
 const [submittingSignalement, setSubmittingSignalement] = useState(false);
 
 
-  const [trajets, setTrajets] = useState([]);
-  const [vehicules, setVehicules] = useState([]);
-  const [loadingTransport, setLoadingTransport] = useState(false);
+const [modalDevisVisible, setModalDevisVisible] = useState(false);
+const [devisProduit, setDevisProduit] = useState(null); // MODIFIÉ : produit/bien concerné par la demande (facultatif)
+const [devisDescription, setDevisDescription] = useState('');
+const [devisBudget, setDevisBudget] = useState('');
+const [devisDate, setDevisDate] = useState(null);
+const [devisTelephone, setDevisTelephone] = useState('');
+const [showDateDevis, setShowDateDevis] = useState(false);
+const [submittingDevis, setSubmittingDevis] = useState(false);
+
+
+
+ const [trajets, setTrajets] = useState([]);
+ const [vehicules, setVehicules] = useState([]);
+ const [loadingTransport, setLoadingTransport] = useState(false);
 
   const [modalRechercheVisible, setModalRechercheVisible] = useState(false);
   const [villesDepart, setVillesDepart] = useState([]);
@@ -371,6 +382,9 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
     () => getConfigCategorie(entreprise?.categorie || null),
     [entreprise?.categorie]
   );
+
+  const mode = config.mode;
+
   const mots = config.vocabulaire;
   const besoinDuree = config.besoinDuree;
   const estTransport = entreprise?.categorie?.trim().toLowerCase() === 'transport';
@@ -644,6 +658,13 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
 
   const handleActionProduit = useCallback(
     (produit) => {
+      // MODIFIÉ : catégories "devis" -> on ouvre le formulaire de demande au lieu du panier
+      if (mode === 'devis') {
+        setDevisProduit(produit);
+        fermerModale();
+        setModalDevisVisible(true);
+        return;
+      }
       if (besoinDuree) {
         fermerModale();
         navigation.navigate('Order', {
@@ -667,10 +688,10 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
         );
       }
     },
-    [besoinDuree, navigation, entreprise, dateDebut, dateFin, addToCart, mots, fermerModale]
+    [mode, besoinDuree, navigation, entreprise, dateDebut, dateFin, addToCart, mots, fermerModale]
   );
 
-  // ⭐ MODIF : Handlers recherche transport
+  
   const ouvrirModaleRecherche = useCallback(() => {
     setModalRechercheVisible(true);
   }, []);
@@ -721,7 +742,7 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
     setRechercheActive(false);
   }, []);
 
-  // Villes d'arrivée possibles selon la ville de départ choisie
+
   const villesArriveeDispo = useMemo(() => {
     if (!rechercheDepart) return villesArrivee;
 
@@ -734,16 +755,14 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
     return Array.from(set).sort();
   }, [trajets, rechercheDepart, villesArrivee]);;
 
-  // ============================================================
-  // CHARGEMENT ENTREPRISE
-  // ============================================================
+
   useEffect(() => {
     const loadCompany = async () => {
       try {
         const netState = await NetInfo.fetch();
         const cacheKey = `entreprise_${id}`;
 
-        // Hors ligne → cache
+
         if (!netState.isConnected) {
           const cached = await getCache(cacheKey);
           if (cached) {
@@ -870,7 +889,7 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
     setLoadingFavori(true);
     try {
       if (estFavori) {
-        // Retirer
+      
         const { error } = await supabase
           .from('favoris')
           .delete()
@@ -880,7 +899,7 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
         if (error) throw error;
         setEstFavori(false);
       } else {
-        // Ajouter
+   
         const { error } = await supabase
           .from('favoris')
           .insert({
@@ -900,8 +919,6 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
   }, [user, id, estFavori]);
 
 
-
-  // ============================================================
   const RAISONS_SIGNALEMENT = [
     { key: 'contenu_abusif', label: 'Contenu abusif / insultant' },
     { key: 'info_fausse', label: 'Information fausse' },
@@ -963,7 +980,7 @@ const [submittingSignalement, setSubmittingSignalement] = useState(false);
   }, [user, raisonSignalement, commentaireSignalement, signalementCible, fermerModalSignalement]);
 
 
-  // ⭐ Recharger les données au pull
+ 
 const onRefresh = useCallback(async () => {
   setRefreshing(true);
   try {
@@ -978,6 +995,65 @@ const onRefresh = useCallback(async () => {
   }
 }, [entreprise?.id, loadProduits, loadAvis]);
 
+
+const envoyerDemandeDevis = useCallback(async () => {
+  if (!user) {
+    Alert.alert('Connexion requise', 'Connectez-vous pour envoyer une demande.');
+    return;
+  }
+  if (!devisDescription.trim()) {
+    Alert.alert('Erreur', 'Décrivez ce que vous souhaitez.');
+    return;
+  }
+
+  setSubmittingDevis(true);
+  try {
+    const { error } = await supabase.from('demandes_service').insert({
+      id_utilisateur: user.id,
+      id_entreprise: entreprise.id,
+      description: devisDescription.trim(),
+      budget_max: devisBudget ? parseFloat(devisBudget) : null,
+      date_souhaitee: devisDate ? devisDate.toISOString() : null,
+      telephone_contact: devisTelephone.trim() || null,
+      statut: 'nouvelle',
+      id_produit: devisProduit?.id || null,        // MODIFIÉ
+      type_demande: config.typeDemande || 'devis', // MODIFIÉ
+    });
+    if (error) throw error;
+
+  
+    try {
+      const { data: entData } = await supabase
+        .from('entreprises')
+        .select('utilisateur_id')
+        .eq('id', entreprise.id)
+        .maybeSingle();
+      if (entData?.utilisateur_id) {
+        await supabase.from('notifications').insert({
+          utilisateur_id: entData.utilisateur_id,
+          titre: 'Nouvelle demande de service',
+          message: `${user.nom || 'Un client'} : "${devisDescription.slice(0, 60)}..."`,
+          lue: false,
+        });
+      }
+    } catch (e) {
+      console.error('Erreur notif (non bloquant):', e);
+    }
+
+    setDevisDescription('');
+    setDevisBudget('');
+    setDevisDate(null);
+    setDevisTelephone('');
+    setDevisProduit(null); // MODIFIÉ
+    setModalDevisVisible(false);
+    Alert.alert('Demande envoyée', 'Le professionnel vous contactera bientôt.');
+  } catch (error) {
+    console.error('Erreur devis:', error);
+    Alert.alert('Erreur', "Impossible d'envoyer votre demande.");
+  } finally {
+    setSubmittingDevis(false);
+  }
+}, [user, entreprise, devisDescription, devisBudget, devisDate, devisTelephone, devisProduit, config]); // MODIFIÉ
 
   if (loading) {
     return (
@@ -1026,7 +1102,7 @@ const onRefresh = useCallback(async () => {
                 <Ionicons name="arrow-back" size={22} color="#fff" />
               </TouchableOpacity>
 
-              {/* ⭐ Bouton Favori */}
+             
               <TouchableOpacity
                 style={styles.favoriButton}
                 onPress={toggleFavori}
@@ -1079,7 +1155,21 @@ const onRefresh = useCallback(async () => {
                   </Text>
                 </TouchableOpacity>
 
-                {/* ⭐ Bouton Signaler */}
+                   
+                {mode === 'devis' && (
+                  <TouchableOpacity
+                    style={styles.actionBtn}
+                    onPress={() => { setDevisProduit(null); setModalDevisVisible(true); }} // MODIFIÉ : demande générale, sans produit
+                  >
+                    <Ionicons name="document-text-outline" size={20} color="#8B5CF6" />
+                    <Text style={[styles.actionBtnText, { color: '#8B5CF6' }]}>
+                      {/* MODIFIÉ : libellé selon la catégorie */}
+                      {config.typeDemande === 'visite' ? 'Visite' : config.typeDemande === 'contact' ? 'Contacter' : 'Devis'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+
                 <TouchableOpacity
                   style={styles.actionBtn}
                   onPress={() =>
@@ -1736,7 +1826,6 @@ const onRefresh = useCallback(async () => {
                     {produitSelectionne.nom_produit}
                   </Text>
 
-                  {/* ⭐ Prix : barré + promo si en promo */}
                   {estEnPromoActive(produitSelectionne) ? (
                     <View style={styles.modalPriceRow}>
                       <Text style={styles.modalPriceOld}>
@@ -1767,13 +1856,16 @@ const onRefresh = useCallback(async () => {
                       'Aucune description fournie.'}
                   </Text>
 
-                     <View style={styles.modalStockRow}>
-                    <Text style={styles.modalStockLabel}>Stock</Text>
-                    <Text style={styles.modalStockValue}>
-                      {produitSelectionne.stock} disponible
-                      {produitSelectionne.stock > 1 ? 's' : ''}
-                    </Text>
-                  </View>
+                  {/* MODIFIÉ : stock caché pour les catégories qui n'en ont pas (Photographe, Immobilier...) */}
+                  {config.afficherStock !== false && (
+                    <View style={styles.modalStockRow}>
+                      <Text style={styles.modalStockLabel}>Stock</Text>
+                      <Text style={styles.modalStockValue}>
+                        {produitSelectionne.stock} disponible
+                        {produitSelectionne.stock > 1 ? 's' : ''}
+                      </Text>
+                    </View>
+                  )}
                 </ScrollView>
                             <View style={styles.modalFooter}>
                   <View style={styles.modalFooterRow}>
@@ -1797,12 +1889,12 @@ const onRefresh = useCallback(async () => {
                       activeOpacity={0.85}
                     >
                       <Ionicons
-                        name={besoinDuree ? 'calendar-outline' : 'cart-outline'}
+                        name={mode === 'devis' ? 'document-text-outline' : besoinDuree ? 'calendar-outline' : 'cart-outline'} // MODIFIÉ
                         size={16}
                         color="#fff"
                       />
                       <Text style={styles.modalPrimaryBtnText}>
-                        {besoinDuree ? 'Réserver' : 'Ajouter au panier'}
+                        {mode === 'devis' ? mots.verbeCommande : besoinDuree ? 'Réserver' : 'Ajouter au panier'}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1814,7 +1906,7 @@ const onRefresh = useCallback(async () => {
         </View>
       </Modal>
 
-      {/* ⭐ MODIF : MODALE RECHERCHE TRAJET */}
+     
       <Modal
         visible={modalRechercheVisible}
         transparent
@@ -1893,7 +1985,7 @@ const onRefresh = useCallback(async () => {
         </View>
       </Modal>
 
-      {/* ⭐ MODIF : DateTimePicker pour la recherche date */}
+    
       {pickerType === 'date' && (
         <DateTimePicker
           value={rechercheDate || new Date()}
@@ -1908,7 +2000,7 @@ const onRefresh = useCallback(async () => {
         />
       )}
 
-      {/* ⭐ MODIF : MODALE CHOIX VILLE */}
+   
       <Modal
         visible={pickerType === 'depart' || pickerType === 'arrivee'}
         transparent
@@ -1949,7 +2041,7 @@ const onRefresh = useCallback(async () => {
                       onPress={() => {
                         if (pickerType === 'depart') {
                           setRechercheDepart(v);
-                          // Si l'arrivée actuelle n'est plus accessible depuis ce départ → on l'efface
+                        
                           const arriveesPossibles = new Set(
                             trajets
                               .filter((t) => t.ville_depart?.trim() === v)
@@ -1993,8 +2085,109 @@ const onRefresh = useCallback(async () => {
           </View>
                </TouchableOpacity>
       </Modal>
+            {/*  MODALE DEMANDE DE SERVICE */}
+      <Modal
+        visible={modalDevisVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setModalDevisVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalSheetHeader}>
+              <Text style={styles.modalSheetTitle}>{mots.verbeCommande}</Text>
+              <TouchableOpacity
+                style={styles.modalSheetClose}
+                onPress={() => setModalDevisVisible(false)}
+              >
+                <Ionicons name="close" size={18} color="#6B7280" />
+              </TouchableOpacity>
+            </View>
 
-      {/* ⭐ MODALE SIGNALEMENT */}
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.fieldLabel}>Que souhaitez-vous ? *</Text>
+              <TextInput
+                style={[styles.signalementInput, { minHeight: 100 }]}
+                placeholder="Décrivez votre besoin..."
+                placeholderTextColor="#9CA3AF"
+                multiline
+                numberOfLines={5}
+                value={devisDescription}
+                onChangeText={setDevisDescription}
+                maxLength={500}
+              />
+
+              <Text style={styles.fieldLabel}>Budget maximum (Ar)</Text>
+              <TextInput
+                style={styles.fieldInputSimple}
+                placeholder="Ex: 200000"
+                placeholderTextColor="#9CA3AF"
+                keyboardType="numeric"
+                value={devisBudget}
+                onChangeText={setDevisBudget}
+              />
+
+              <Text style={styles.fieldLabel}>Date souhaitée</Text>
+              <TouchableOpacity
+                style={styles.fieldBox}
+                onPress={() => setShowDateDevis(true)}
+              >
+                <Ionicons name="calendar-outline" size={16} color="#6B7280" />
+                <Text
+                  style={[styles.fieldText, devisDate && styles.fieldTextFilled]}
+                >
+                  {devisDate
+                    ? devisDate.toLocaleDateString('fr-FR')
+                    : 'Choisir une date'}
+                </Text>
+              </TouchableOpacity>
+
+              {showDateDevis && (
+                <DateTimePicker
+                  value={devisDate || new Date()}
+                  mode="date"
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  minimumDate={new Date()}
+                  onChange={(event, selectedDate) => {
+                    if (Platform.OS === 'android') setShowDateDevis(false);
+                    if (event.type === 'dismissed') return;
+                    if (selectedDate) setDevisDate(selectedDate);
+                  }}
+                />
+              )}
+
+              <Text style={styles.fieldLabel}>Téléphone</Text>
+              <TextInput
+                style={styles.fieldInputSimple}
+                placeholder="034 00 000 00"
+                placeholderTextColor="#9CA3AF"
+                keyboardType="phone-pad"
+                value={devisTelephone}
+                onChangeText={setDevisTelephone}
+                maxLength={13}
+              />
+
+              <TouchableOpacity
+                style={[styles.btnSearch, submittingDevis && { opacity: 0.6 }]}
+                onPress={envoyerDemandeDevis}
+                disabled={submittingDevis}
+              >
+                {submittingDevis ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="send" size={18} color="#fff" />
+                    <Text style={styles.btnSearchText}>Envoyer</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+
+      {/*  MODALE SIGNALEMENT */}
       <Modal
         visible={modalSignalementVisible}
         transparent
@@ -2092,9 +2285,7 @@ const onRefresh = useCallback(async () => {
   );
 }
 
-// ============================================================
-// STYLES
-// ============================================================
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F5F6FA' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -2943,7 +3134,18 @@ const styles = StyleSheet.create({
     minHeight: 80,
     textAlignVertical: 'top',
   },
-    // ⭐ Partage étendu
+
+     fieldInputSimple: {
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: '#111827',
+  },
+  
   modalFooterRow: {
     flexDirection: 'row',
     gap: 10,

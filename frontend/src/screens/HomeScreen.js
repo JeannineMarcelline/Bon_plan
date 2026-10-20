@@ -241,10 +241,27 @@ const filteredEntreprises = entreprises
     const ville = item.ville || '';
     const categorie = item.categorie || '';
 
-    const matchText =
-      nom.toLowerCase().includes(searchText.toLocaleLowerCase()) ||
-      ville.toLowerCase().includes(searchText.toLocaleLowerCase()) ||
-      categorie.toLowerCase().includes(searchText.toLocaleLowerCase());
+    const searchLower = searchText.toLowerCase().trim();
+const searchWords = searchLower.split(/\s+/).filter(Boolean);
+
+const matchEntreprise =
+  searchWords.length === 0 ||
+  searchWords.some((word) =>
+    nom.toLowerCase().includes(word) ||
+    ville.toLowerCase().includes(word) ||
+    categorie.toLowerCase().includes(word)
+  );
+
+const matchProduit =
+  searchWords.length > 0 &&
+  (item.produits || []).some((p) => {
+    const nomP = (p.nom_produit || '').toLowerCase();
+    const descP = (p.description_pro || '').toLowerCase();
+    return searchWords.some((word) => nomP.includes(word) || descP.includes(word));
+  });
+
+const matchText = matchEntreprise || matchProduit;
+
 
     const matchVille = selectedVille ? item.ville === selectedVille : true;
     const matchCategory = selectedCategory ? categorie === selectedCategory : true;
@@ -285,7 +302,7 @@ const filteredEntreprises = entreprises
       if (b.distance == null) return -1;
       return a.distance - b.distance;
     }
-    return 0; // Garde l'ordre initial
+    return 0; 
   });
 
 
@@ -418,7 +435,8 @@ useFocusEffect(
         *,
         villes ( nom ),
         categories ( nom ),
-        avis ( note )
+        avis ( note ),
+        produits (nom_produit, description_pro)
       `)
       .eq('statutvalidation', 'valide')
       .order('id', { ascending: false });
@@ -457,6 +475,7 @@ useFocusEffect(
         categorie: e.categories?.nom || '',
         note_moyenne,
         nb_avis: notes.length,
+        produits: e.produits ||  [],
       };
     });
 

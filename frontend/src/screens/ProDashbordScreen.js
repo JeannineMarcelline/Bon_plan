@@ -27,6 +27,7 @@ export default function ProDashbordScreen({ navigation }) {
     enAttente: 0,
   });
   const [mots, setMots] = useState(getConfigCategorie(null).vocabulaire);
+  const [mode, setMode] = useState('commande'); // MODIFIÉ : mode de la catégorie (commande / reservation_duree / devis)
 
   const loadData = async () => {
     try {
@@ -89,6 +90,7 @@ export default function ProDashbordScreen({ navigation }) {
           // === STATS GÉNÉRIQUES (produits / commandes) ===
           const config = getConfigCategorie(categorieNom || null);
           setMots(config.vocabulaire);
+          setMode(config.mode); // MODIFIÉ
 
           const { count: nbProduits } = await supabase
             .from('produits')
@@ -106,12 +108,31 @@ export default function ProDashbordScreen({ navigation }) {
             .eq('id_entreprise', entrepriseData.id)
             .eq('statut', 'en_attente');
 
+          // MODIFIÉ : pour les catégories "devis", on compte les demandes (table demandes_service)
+          let totalCommandes = nbCommandes || 0;
+          let totalEnAttente = nbEnAttente || 0;
+          if (config.mode === 'devis') {
+            const { count: nbDemandes } = await supabase
+              .from('demandes_service')
+              .select('*', { count: 'exact', head: true })
+              .eq('id_entreprise', entrepriseData.id);
+
+            const { count: nbNouvelles } = await supabase
+              .from('demandes_service')
+              .select('*', { count: 'exact', head: true })
+              .eq('id_entreprise', entrepriseData.id)
+              .eq('statut', 'nouvelle');
+
+            totalCommandes = nbDemandes || 0;
+            totalEnAttente = nbNouvelles || 0;
+          }
+
           setStats({
             vehicules: 0,
             reservations: 0,
             produits: nbProduits || 0,
-            commandes: nbCommandes || 0,
-            enAttente: nbEnAttente || 0,
+            commandes: totalCommandes, // MODIFIÉ
+            enAttente: totalEnAttente, // MODIFIÉ
           });
         }
       }
@@ -479,7 +500,7 @@ export default function ProDashbordScreen({ navigation }) {
 
                   <TouchableOpacity
                     style={styles.menuItem}
-                    onPress={() => navigation.navigate('ProOrders')}
+                    onPress={() => navigation.navigate(mode === 'devis' ? 'ProDemandes' : 'ProOrders')} // MODIFIÉ : écran des demandes pour les catégories devis
                   >
                     <Ionicons
                       name="calendar-outline"

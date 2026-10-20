@@ -35,10 +35,10 @@ const dateFinParam = route.params?.dateFin || null;
 
 const items = estModeDirect ? [produitDirect] : cart;
 const idEntreprise = estModeDirect ? idEntrepriseDirect : idEntreprisePanier;
-const total = estModeDirect
-  ? (produitDirect.prix_produit * (produitDirect.quantite || 1))
-  : getTotal();
 
+const total = estModeDirect
+  ? ((produitDirect.prix_promo ?? produitDirect.prix_produit) * (produitDirect.quantite || 1))
+  : getTotal();
 
 const [adresse, setAdresse] = useState('');
 const [telephone, setTelephone] = useState('');
@@ -332,7 +332,7 @@ const lignes = items.map((item) => ({
   id_commande: commande.id_commande,
   id_produit: item.id,
   quantite: item.quantite || 1,
-  prix_unitaire: item.prix_produit,
+  prix_unitaire: item.prix_applique ?? item.prix_produit,
 }));
 
 
@@ -344,7 +344,7 @@ if (ligneError) throw ligneError;
 
 
 try {
-  // 1. Récupérer le propriétaire de l'entreprise
+
   const { data: entrepriseData, error: entError } = await supabase
     .from('entreprises')
     .select('utilisateur_id, nom')
@@ -354,14 +354,14 @@ try {
   if (entError) {
     console.error('Erreur récup entreprise pour notif:', entError);
   } else if (entrepriseData?.utilisateur_id) {
-    // 2. Préparer le message
+    
     const commandeLabel =
       mots.commande.charAt(0).toUpperCase() + mots.commande.slice(1);
 
     let messageNotif = '';
 
     if (besoinDuree) {
-      // Réservation (Hôtel, Cyber, Location...)
+    
       const debutComplet = combinerDateHeure(dateDebut, heureDebut);
       const finComplet = combinerDateHeure(dateFin, heureFin);
       const debutStr = formatDateFr(debutComplet);
@@ -370,7 +370,7 @@ try {
 
       messageNotif = `${commandeLabel} #${reference} — ${nomProduit} du ${debutStr} au ${finStr}`;
     } else {
-      // Commande (Vente, Restaurant...)
+    
       const totalItems = items.reduce(
         (sum, i) => sum + (i.quantite || 1),
         0
@@ -378,7 +378,7 @@ try {
       messageNotif = `${commandeLabel} #${reference} — ${totalItems} ${mots.article}${totalItems > 1 ? 's' : ''}`;
     }
 
-    // 3. Insérer la notification
+  
     const { error: notifError } = await supabase
       .from('notifications')
       .insert({
@@ -398,7 +398,7 @@ try {
 }
 
 
-// En mode direct (réservation hôtel), on n'a jamais touché au panier.
+
 if (!estModeDirect) {
   const { data: panierData } = await supabase
     .from('panier')
@@ -428,8 +428,7 @@ setHeureFin(null);
 const commandeLabel = mots.commande.charAt(0).toUpperCase() + mots.commande.slice(1);
 const livraisonLabel = mots.livraison.charAt(0).toUpperCase() + mots.livraison.slice(1);
 
-// En mode direct (réservation), on renvoie vers "Mes réservations" (avec filtre).
-// En mode panier, on renvoie vers "Mes commandes".
+
 const destinationScreen = estModeDirect ? 'MesReservations' : 'ClientOrders';
 
 Alert.alert(
@@ -438,8 +437,7 @@ Alert.alert(
   [
     {
       text: `Voir mes ${mots.commandePluriel}`,
-      // navigate (pas reset) : on empile l'écran destination SANS effacer
-      // l'historique. Le bouton retour continuera de fonctionner.
+ 
       onPress: () => navigation.replace(destinationScreen),
     },
     {
@@ -483,9 +481,9 @@ return(
     <View key={index} style={styles.summaryItem}>
       <Text style={styles.summaryItemName}>{item.nom_produit}</Text>
       <Text style={styles.summaryItemQty}>×{item.quantite || 1}</Text>
-      <Text style={styles.summaryItemPrice}>
-        {((item.prix_produit) * (item.quantite || 1)).toLocaleString('fr-FR')} Ar
-      </Text>
+     <Text style={styles.summaryItemPrice}>
+       {((item.prix_applique ?? item.prix_produit) * (item.quantite || 1)).toLocaleString('fr-FR')} Ar
+    </Text>
     </View>
   ))}
   <View style={styles.summaryTotal}>
@@ -527,7 +525,7 @@ return(
 
      {besoinDuree && (
   <>
-  {/* Date + heure de début */}
+
 <View style={styles.inputGroup}>
   <Text style={styles.label}>Arrivée / début *</Text>
   <View style={styles.dateHeureRow}>
@@ -573,8 +571,7 @@ return(
   )}
 </View>
 
-    {/* Date de fin */}
-    {/* Date + heure de fin */}
+   
 <View style={styles.inputGroup}>
   <Text style={styles.label}>Départ / fin *</Text>
   <View style={styles.dateHeureRow}>

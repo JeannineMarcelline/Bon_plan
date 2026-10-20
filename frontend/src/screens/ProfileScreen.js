@@ -163,6 +163,23 @@ export default function ProfileScreen() {
                 <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
               </TouchableOpacity>
 
+              {/* MODIFIÉ : menu "Mes demandes" (devis / visites / contacts) */}
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() =>
+                  navigation.navigate('Accueil', { screen: 'ClientDemandes' })
+                }
+                activeOpacity={0.7}
+              >
+                <View
+                  style={[styles.menuItemIcon, { backgroundColor: '#ECFDF5' }]}
+                >
+                  <Ionicons name="document-text-outline" size={18} color="#059669" />
+                </View>
+                <Text style={styles.menuItemText}>Mes demandes</Text>
+                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={[styles.menuItem, styles.menuItemLast]}
                 onPress={() => navigation.navigate('Accueil', { screen: 'MesFavoris' })}

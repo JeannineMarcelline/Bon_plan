@@ -39,6 +39,12 @@ const [upLoading, setUpLoading] = useState(false);
 const [chargementInitial, setChargementInitial] = useState(true);
 
 const [mots, setMots] = useState(getConfigCategorie(null).vocabulaire);
+const [configCat, setConfigCat] = useState(getConfigCategorie(null)); // MODIFIÉ : on garde toute la config de la catégorie
+
+// MODIFIÉ : champs affichés seulement si la catégorie ne les cache pas
+// (si la ligne n'existe pas dans la config -> true, donc rien ne change pour les autres catégories)
+const afficherStock = configCat.afficherStock !== false;
+const afficherPromotion = configCat.afficherPromotion !== false;
 const [entrepriseId, setEntrepriseId] = useState(null);
 
 const [enPromo, setEnPromo] = useState(false);
@@ -72,6 +78,7 @@ const initialiser = async () => {
       setEntrepriseId(entreprise.id);
       const config = getConfigCategorie(entreprise.categories?.nom || null);
       setMots(config.vocabulaire);
+      setConfigCat(config); // MODIFIÉ
     }
 
     if (estModification) {
@@ -197,7 +204,7 @@ return data.publicUrl;
 
 const handleSubmit = async () => {
 
-if(!nom_produit || !prix_produit || !stock) {
+if(!nom_produit || !prix_produit || (afficherStock && !stock)) { // MODIFIÉ : stock obligatoire seulement s'il est affiché
   Alert.alert ('Erreur', 'Veuillez remplir tous les champs obligatoires');
   return;
 }
@@ -298,7 +305,7 @@ const donneesProduit = {
   nom_produit,
   description_pro,
   prix_produit: parseFloat(prix_produit),
-  stock: parseInt(stock),
+  stock: afficherStock ? parseInt(stock) : (parseInt(stock) || 999), // MODIFIÉ : stock caché -> 999 par défaut (ou valeur existante)
   photos_produit: photoUrls.length > 0 ? photoUrls : photos_produit, 
 
   prix_promo: enPromo ? parseFloat(prixPromo) : null,
@@ -403,13 +410,18 @@ const nomLabel = mots.produit.charAt(0).toUpperCase() + mots.produit.slice(1);
                 <Text style={styles.label}>{mots.prix}</Text>
                 <TextInput style={styles.input} placeholder="5000" keyboardType="numeric" value={prix_produit} onChangeText={setPrix_produit} />
               </View>
-              <View style={[styles.inputGroup, styles.halfWidth]}>
-                <Text style={styles.label}>{mots.stock}</Text>
-                <TextInput style={styles.input} placeholder="20" keyboardType="numeric" value={stock} onChangeText={setStock} />
-              </View>
+              {/* MODIFIÉ : champ stock caché pour Photographe, Immobilier, Services... */}
+              {afficherStock && (
+                <View style={[styles.inputGroup, styles.halfWidth]}>
+                  <Text style={styles.label}>{mots.stock}</Text>
+                  <TextInput style={styles.input} placeholder="20" keyboardType="numeric" value={stock} onChangeText={setStock} />
+                </View>
+              )}
             </View>
 
             {/* ⭐ SECTION PROMO */}
+            {/* MODIFIÉ : promotion cachée si afficherPromotion === false */}
+            {afficherPromotion && (
             <View style={styles.promoSection}>
               <TouchableOpacity
                 style={styles.promoHeader}
@@ -599,6 +611,8 @@ const nomLabel = mots.produit.charAt(0).toUpperCase() + mots.produit.slice(1);
                 </View>
               )}
             </View>
+            )}
+            {/* MODIFIÉ : fin du bloc promo conditionnel */}
 
    <View style={styles.inputGroup}>
   <Text style={styles.label}>Photo</Text>

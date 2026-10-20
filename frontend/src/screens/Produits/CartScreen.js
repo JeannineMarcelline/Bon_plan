@@ -86,7 +86,9 @@ const renderItem = ({ item }) => (
       />
       <View style={styles.info}>
         <Text style={styles.nom} numberOfLines={1}>{item.nom_produit}</Text>
-        <Text style={styles.prix}>{item.prix_produit} Ar</Text>
+       <Text style={styles.prix}>
+          {(item.prix_applique ?? item.prix_produit).toLocaleString('fr-FR')} Ar
+        </Text>
         <View style={styles.quantityContainer}>
           <TouchableOpacity
             style={styles.qtyButton}
@@ -157,7 +159,9 @@ const renderItem = ({ item }) => (
       <View style={styles.footer}>
         <View>
           <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalPrice}>{total} Ar</Text>
+          <Text style={styles.totalPrice}>
+             {total.toLocaleString('fr-FR')} Ar
+          </Text>
         </View>
          <TouchableOpacity
                   style={[styles.checkoutButton, cart.length === 0 && styles.disabledButton]}

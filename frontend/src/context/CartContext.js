@@ -4,6 +4,20 @@ import { Alert } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
+
+function estEnPromoActive(produit) {
+  if (produit.prix_promo == null) return false;
+  if (!produit.date_debut_promo || !produit.date_fin_promo) return false;
+
+  const maintenant = Date.now();
+  const debut = new Date(produit.date_debut_promo).getTime();
+  const fin = new Date(produit.date_fin_promo).getTime();
+
+  if (!Number.isFinite(debut) || !Number.isFinite(fin)) return false;
+
+  return debut <= maintenant && maintenant <= fin;
+}
+
 const CartContext = createContext();
 
 export const CartProvider = ({ children }) => {
@@ -13,9 +27,7 @@ export const CartProvider = ({ children }) => {
   const [idEntreprise, setIdEntreprise] = useState(null);
   const [idPanier, setIdPanier] = useState(null);
 
-  // ═════════════════════════════════════════════════════════
-  // 1. CHARGER LE PANIER DEPUIS SUPABASE
-  // ═════════════════════════════════════════════════════════
+
 
   const loadCart = async () => {
     if (!user) {
@@ -48,32 +60,35 @@ export const CartProvider = ({ children }) => {
         return;
       }
 
-      // 3. Récupérer les lignes du panier avec les détails des produits
       const { data: lignesData, error: lignesError } = await supabase
         .from('ligne_panier')
         .select(`
           id_lignepan,
           quantite,
+          prix_applique,
           produits (
             id,
             nom_produit,
             description_pro,
             prix_produit,
+            prix_promo,
+            date_debut_promo,
+            date_fin_promo,
             stock,
             photos_produit,
             id_entreprise
           )
         `)
-        .eq('id_panier', panierData.id_panier);
+        .eq('id_panier', panierData.id_panier);    
 
       if (lignesError) throw lignesError;
 
-      // 4. Transformer les données pour le format du contexte
-      const cartItems = lignesData.map((ligne) => ({
+       const cartItems = lignesData.map((ligne) => ({
         ...ligne.produits,
         quantite: ligne.quantite,
         id_lignepan: ligne.id_lignepan,
-      }));
+        prix_applique: ligne.prix_applique ?? ligne.produits?.prix_produit,
+      }));   
 
       setCart(cartItems);
       setIdEntreprise(panierData.id_entreprise);
@@ -86,9 +101,7 @@ export const CartProvider = ({ children }) => {
     }
   };
 
-  // ═════════════════════════════════════════════════════════
-  // 2. AJOUTER UN PRODUIT AU PANIER
-  // ═════════════════════════════════════════════════════════
+
 
 const addToCart = async (produit, quantite = 1) => {
   if (!user) {
@@ -96,9 +109,9 @@ const addToCart = async (produit, quantite = 1) => {
     return;
   }
 
-  // ✅ AJOUT : Vérifier que le produit a bien un id_entreprise
+ 
   if (!produit.id_entreprise) {
-    console.error('❌ Produit sans id_entreprise:', produit);
+    console.error(' Produit sans id_entreprise:', produit);
     Alert.alert(
       'Erreur',
       'Ce produit n\'est pas rattaché à une entreprise. Contactez le support.'
@@ -110,8 +123,7 @@ const addToCart = async (produit, quantite = 1) => {
   try {
     const userId = user.id;
 
-    // 1. On demande TOUJOURS à Supabase si ce client a déjà un panier,
-    // peu importe ce que la mémoire de l'app (idPanier) pense savoir.
+   
     const { data: panierExistant, error: panierError } = await supabase
       .from('panier')
       .select('id_panier')
@@ -123,8 +135,7 @@ const addToCart = async (produit, quantite = 1) => {
     let panierId;
 
     if (panierExistant) {
-      // Un panier existe déjà : on le réutilise, on met juste à jour
-      // son entreprise au cas où elle aurait changé.
+     
       panierId = panierExistant.id_panier;
 
       const { error: updateEntrepriseError } = await supabase
@@ -135,7 +146,7 @@ const addToCart = async (produit, quantite = 1) => {
       if (updateEntrepriseError) throw updateEntrepriseError;
 
     } else {
-      // Vraiment aucun panier : on en crée un nouveau, une seule fois.
+     
       const { data: newPanier, error: createError } = await supabase
         .from('panier')
         .insert({
@@ -152,7 +163,6 @@ const addToCart = async (produit, quantite = 1) => {
     setIdPanier(panierId);
     setIdEntreprise(produit.id_entreprise);
 
-    // 2. Vérifier si le produit est déjà dans le panier
     const { data: existing, error: existingError } = await supabase
       .from('ligne_panier')
       .select('id_lignepan, quantite')
@@ -172,22 +182,27 @@ const addToCart = async (produit, quantite = 1) => {
 
       if (updateError) throw updateError;
 
-    } else {
-      // Ajouter le produit
+       } else {
+      
+      const enPromo = estEnPromoActive(produit);
+      const prixApplique = enPromo
+        ? produit.prix_promo
+        : produit.prix_produit;
+
       const { error: insertError } = await supabase
         .from('ligne_panier')
         .insert({
           id_panier: panierId,
           id_produit: produit.id,
           quantite: quantite,
+          prix_applique: prixApplique,
         });
 
       if (insertError) throw insertError;
 
       Alert.alert(' Succès', `${produit.nom_produit} ajouté au panier`);
     }
-
-    // Recharger le panier
+  
     await loadCart();
 
   } catch (error) {
@@ -197,9 +212,7 @@ const addToCart = async (produit, quantite = 1) => {
     setLoading(false);
   }
 };
-  // ═════════════════════════════════════════════════════════
-  // 3. RETIRER UN PRODUIT DU PANIER
-  // ═════════════════════════════════════════════════════════
+  
 
   const removeFromCart = async (produitId) => {
     if (!user) {
@@ -211,7 +224,7 @@ const addToCart = async (produit, quantite = 1) => {
 
     setLoading(true);
     try {
-      // Supprimer la ligne du panier
+     
       const { error: deleteError } = await supabase
         .from('ligne_panier')
         .delete()
@@ -220,7 +233,6 @@ const addToCart = async (produit, quantite = 1) => {
 
       if (deleteError) throw deleteError;
 
-      // Recharger le panier
       await loadCart();
 
     } catch (error) {
@@ -231,10 +243,7 @@ const addToCart = async (produit, quantite = 1) => {
     }
   };
 
-  // ═════════════════════════════════════════════════════════
-  // 4. METTRE À JOUR LA QUANTITÉ
-  // ═════════════════════════════════════════════════════════
-
+  
   const updateQuantity = async (produitId, nouvelleQuantite, stock) => {
     if (nouvelleQuantite > stock) {
       Alert.alert('Stock insuffisant', `Stock disponible : ${stock} unités`);
@@ -250,7 +259,7 @@ const addToCart = async (produit, quantite = 1) => {
 
     setLoading(true);
     try {
-      // Mettre à jour la quantité
+     
       const { error: updateError } = await supabase
         .from('ligne_panier')
         .update({ quantite: nouvelleQuantite })
@@ -286,18 +295,13 @@ const clearCart = async () => {
 
   setLoading(true);
   try {
-    // 1. Supprimer les lignes du panier
+ 
     const { error: deleteLignesError } = await supabase
       .from('ligne_panier')
       .delete()
       .eq('id_panier', idPanier);
 
     if (deleteLignesError) throw deleteLignesError;
-
-    // 2. Supprimer le panier lui-même.
-    // Sans ça, il reste en base avec un id_entreprise fantôme,
-    // et le client voit le mauvais vocabulaire la prochaine fois
-    // qu'il ouvre son panier.
     const { error: deletePanierError } = await supabase
       .from('panier')
       .delete()
@@ -317,16 +321,17 @@ const clearCart = async () => {
 };
  
 
-
-
   const clearCartAndAdd = async (produit, quantite) => {
     await clearCart();
     await addToCart(produit, quantite);
   };
 
- 
   const getTotal = () => {
-    return cart.reduce((sum, item) => sum + item.prix_produit * item.quantite, 0);
+    return cart.reduce(
+      (sum, item) =>
+        sum + (item.prix_applique ?? item.prix_produit) * item.quantite,
+      0
+    );
   };
 
   const getItemCount = () => {

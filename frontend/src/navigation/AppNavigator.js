@@ -47,6 +47,8 @@ import MesProduits from '../screens/Produits/Pro/MesProduits';
 import PaymentScreen from '../screens/Produits/Client/PayementScreen';
 import AddTrajetScreen from '../screens/AddTrajetScreen';
 import MesFavorisScreen from '../screens/MesFavorisScreen';
+import ProDemandesScreen from '../screens/Produits/Pro/ProDemandesScreen';
+import ClientDemandesScreen from '../screens/Produits/Client/ClientDemandesScreen'
 
 
 const Stack = createStackNavigator();
@@ -59,6 +61,8 @@ function HomeStack() {
       <Stack.Screen name="Company" component={CompanyScreen} />
       <Stack.Screen name="AddCompany" component={AddCompanyScreen} />
       <Stack.Screen name="ProDashbord" component={ProDashbordScreen} />
+      <Stack.Screen name="ProDemandes" component={ProDemandesScreen} />
+     <Stack.Screen name="ClientDemandes" component={ClientDemandesScreen} /> 
       <Stack.Screen name="CompanyVehicules" component={CompanyVehiculeScreen} />
       <Stack.Screen name="Places" component={PlaceScreen} />
       <Stack.Screen name="MesReservations" component={MesReservationsScreen} />
