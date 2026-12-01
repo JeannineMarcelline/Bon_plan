@@ -118,19 +118,14 @@ const ProductCard = memo(function ProductCard({
             </Text>
           )}
 
-          <View style={styles.stockRow}>
-            <View
-              style={[
-                styles.stockDot,
-                item.stock === 0 && styles.stockDotZero,
-              ]}
-            />
-            <Text style={styles.stockText}>
-              {item.stock > 0
-                ? `${item.stock} disponible${item.stock > 1 ? 's' : ''}`
-                : 'Rupture de stock'}
-            </Text>
-          </View>
+{mots.produit !== 'service' && mots.produit !== 'prestation' && (
+  <View style={styles.stockRow}>
+    <View style={[styles.stockDot, item.stock === 0 && styles.stockDotZero]} />
+    <Text style={styles.stockText}>
+      {item.stock > 0 ? `${item.stock} disponible${item.stock > 1 ? 's' : ''}` : 'Rupture de stock'}
+    </Text>
+  </View>
+)}
         </View>
       </View>
 
@@ -317,45 +312,42 @@ const [refreshing, setRefreshing] = useState(false);
     [navigation]
   );
 
+  const ouvrirModalePromo = useCallback((produit) => {
+    setProduitSelectionne(produit);
+    
+  
+    const maintenant = new Date();
+    const dateFin = produit.date_fin_promo ? new Date(produit.date_fin_promo) : null;
+    const estEncoreActive = produit.prix_promo != null && dateFin && dateFin > maintenant;
 
-const ouvrirModalePromo = useCallback((produit) => {
-  setProduitSelectionne(produit);
-  if (produit.prix_promo != null) {
-    setPrixPromo(produit.prix_promo.toString());
-    setDateDebutPromo(
-      produit.date_debut_promo ? new Date(produit.date_debut_promo) : null
-    );
-    setDateFinPromo(
-      produit.date_fin_promo ? new Date(produit.date_fin_promo) : null
-    );
+    if (estEncoreActive) {
 
-    if (produit.heure_debut_promo) {
-      const [h, m] = produit.heure_debut_promo.split(':');
-      const d = new Date();
-      d.setHours(parseInt(h), parseInt(m), 0, 0);
-      setHeureDebutPromo(d);
+      setPrixPromo(produit.prix_promo.toString());
+      setDateDebutPromo(produit.date_debut_promo ? new Date(produit.date_debut_promo) : null);
+      setDateFinPromo(produit.date_fin_promo ? new Date(produit.date_fin_promo) : null);
+      
+      if (produit.heure_debut_promo) {
+        const [h, m] = produit.heure_debut_promo.split(':');
+        const d = new Date(); d.setHours(parseInt(h), parseInt(m), 0, 0);
+        setHeureDebutPromo(d);
+      } else { setHeureDebutPromo(null); }
+      
+      if (produit.heure_fin_promo) {
+        const [h, m] = produit.heure_fin_promo.split(':');
+        const d = new Date(); d.setHours(parseInt(h), parseInt(m), 0, 0);
+        setHeureFinPromo(d);
+      } else { setHeureFinPromo(null); }
+      
     } else {
+      
+      setPrixPromo('');
+      setDateDebutPromo(null);
+      setDateFinPromo(null);
       setHeureDebutPromo(null);
-    }
-
-    if (produit.heure_fin_promo) {
-      const [h, m] = produit.heure_fin_promo.split(':');
-      const d = new Date();
-      d.setHours(parseInt(h), parseInt(m), 0, 0);
-      setHeureFinPromo(d);
-    } else {
       setHeureFinPromo(null);
     }
-  } else {
-    setPrixPromo('');
-    setDateDebutPromo(null);
-    setDateFinPromo(null);
-    setHeureDebutPromo(null);
-    setHeureFinPromo(null);
-  }
-  setPromoModalVisible(true);
-}, []);
-
+    setPromoModalVisible(true);
+  }, []);
 
 const fermerModalePromo = useCallback(() => {
   setPromoModalVisible(false);
@@ -420,27 +412,16 @@ const sauvegarderPromo = useCallback(async () => {
     );
     return;
   }
-
-    setSavingPromo(true);
+  setSavingPromo(true);
   try {
-
     const dateDebutComplete = new Date(dateDebutPromo);
-    dateDebutComplete.setHours(
-      heureDebutPromo.getHours(),
-      heureDebutPromo.getMinutes(),
-      0,
-      0
-    );
+    dateDebutComplete.setHours(heureDebutPromo.getHours(), heureDebutPromo.getMinutes(), 0, 0);
 
     const dateFinComplete = new Date(dateFinPromo);
-    dateFinComplete.setHours(
-      heureFinPromo.getHours(),
-      heureFinPromo.getMinutes(),
-      0,
-      0
-    );
+    dateFinComplete.setHours(heureFinPromo.getHours(), heureFinPromo.getMinutes(), 0, 0);
 
-    const { error } = await supabase
+    // 1. On met à jour l'ancienne table produits
+    const { error: erreurProduit } = await supabase
       .from('produits')
       .update({
         prix_promo: parseFloat(prixPromo),
@@ -451,7 +432,25 @@ const sauvegarderPromo = useCallback(async () => {
       })
       .eq('id', produitSelectionne.id);
 
-    if (error) throw error;
+    if (erreurProduit) throw erreurProduit;
+
+    
+    await supabase
+      .from('promotions')
+      .update({ active: false })
+      .eq('id_produit', produitSelectionne.id);
+
+    const { error: erreurPromo } = await supabase.from('promotions').insert({
+      id_produit: produitSelectionne.id,
+      prix_promo: parseFloat(prixPromo),
+      date_debut_promo: dateDebutComplete.toISOString(),
+      date_fin_promo: dateFinComplete.toISOString(),
+      heure_debut_promo: `${String(heureDebutPromo.getHours()).padStart(2, '0')}:${String(heureDebutPromo.getMinutes()).padStart(2, '0')}:00`,
+      heure_fin_promo: `${String(heureFinPromo.getHours()).padStart(2, '0')}:${String(heureFinPromo.getMinutes()).padStart(2, '0')}:00`,
+      active: true,
+    });
+
+    if (erreurPromo) throw erreurPromo;
 
     fermerModalePromo();
     await loadProduits();
@@ -805,19 +804,19 @@ const retirerPromo = useCallback(async () => {
                       </Text>
                     )}
                   </TouchableOpacity>
-
-                  {produitSelectionne.prix_promo != null && (
-                    <TouchableOpacity
-                      style={styles.modalRemoveBtn}
-                      onPress={retirerPromo}
-                      disabled={savingPromo}
-                    >
-                      <Ionicons name="trash-outline" size={14} color="#DC2626" />
-                      <Text style={styles.modalRemoveBtnText}>
-                        Retirer la promo
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+{produitSelectionne.prix_promo != null && 
+ new Date(produitSelectionne.date_fin_promo) > new Date() && (
+  <TouchableOpacity
+    style={styles.modalRemoveBtn}
+    onPress={retirerPromo}
+    disabled={savingPromo}
+  >
+    <Ionicons name="trash-outline" size={14} color="#DC2626" />
+    <Text style={styles.modalRemoveBtnText}>
+      Retirer la promo
+    </Text>
+  </TouchableOpacity>
+)}
                 </>
               )}
             </ScrollView>

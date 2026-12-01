@@ -272,8 +272,7 @@ export default function MesVehiculesScreen({ navigation }) {
           <Text style={styles.noTrajetText}>Aucun trajet pour ce véhicule</Text>
         ) : (
           item.trajets.map((trajet) => (
-            // MODIFIÉ : trajetItem devient cliquable (bouton supprimer en plus),
-            // et son style change légèrement si le trajet est annulé
+          
             <View
               key={trajet.id_trajet}
               style={[
@@ -287,7 +286,7 @@ export default function MesVehiculesScreen({ navigation }) {
                   <Text style={styles.trajetText}>
                     {trajet.ville_depart} → {trajet.ville_arrivee}
                   </Text>
-                  {/* NOUVEAU : badge visuel si le trajet est annulé */}
+                  
                   {trajet.statut === 'annule' && (
                     <View style={styles.trajetBadgeAnnule}>
                       <Text style={styles.trajetBadgeAnnuleText}>Annulé</Text>

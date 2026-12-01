@@ -1,9 +1,15 @@
-// context/CartContext.js
-import { createContext, useState, useContext, useEffect } from 'react';
+import {
+  createContext,
+  useState,
+  useContext,
+  useEffect,
+  useRef,
+  useCallback,
+  useMemo,
+} from 'react';
 import { Alert } from 'react-native';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-
 
 function estEnPromoActive(produit) {
   if (produit.prix_promo == null) return false;
@@ -18,358 +24,480 @@ function estEnPromoActive(produit) {
   return debut <= maintenant && maintenant <= fin;
 }
 
+const COLONNES_PRODUIT = `
+  id,
+  nom_produit,
+  description_pro,
+  prix_produit,
+  prix_promo,
+  date_debut_promo,
+  date_fin_promo,
+  stock,
+  photos_produit,
+  id_entreprise
+`;
+
 const CartContext = createContext();
 
 export const CartProvider = ({ children }) => {
   const { user } = useAuth();
-  const [cart, setCart] = useState([]);
+  const userId = user?.id ?? null; // on dépend de l'id, pas de l'objet user
+
+  const [cart, setCartState] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [idEntreprise, setIdEntreprise] = useState(null);
-  const [idPanier, setIdPanier] = useState(null);
+  const [idEntreprise, setIdEntrepriseState] = useState(null);
+  const [idPanier, setIdPanierState] = useState(null);
 
+  // Refs = toujours la valeur la plus récente (évite les valeurs périmées)
+  const cartRef = useRef([]);
+  const idEntrepriseRef = useRef(null);
+  const idPanierRef = useRef(null);
+  const versionRef = useRef(0); // sert à ignorer un loadCart devenu obsolète
+  const fileAjoutRef = useRef(Promise.resolve()); // ajouts traités un par un
+  const enCoursRef = useRef(new Set()); // anti double-clic par produit
 
+  const setCart = useCallback((next) => {
+    cartRef.current = next;
+    versionRef.current += 1;
+    setCartState(next);
+  }, []);
+  const setIdEntreprise = useCallback((v) => {
+    idEntrepriseRef.current = v;
+    setIdEntrepriseState(v);
+  }, []);
+  const setIdPanier = useCallback((v) => {
+    idPanierRef.current = v;
+    setIdPanierState(v);
+  }, []);
 
-  const loadCart = async () => {
-    if (!user) {
-      setCart([]);
-      setIdEntreprise(null);
-      setIdPanier(null);
-      return;
-    }
+  const resetLocal = useCallback(() => {
+    setCart([]);
+    setIdEntreprise(null);
+    setIdPanier(null);
+  }, [setCart, setIdEntreprise, setIdPanier]);
 
-    setLoading(true);
-    try {
-      // 1. Récupérer l'ID de l'utilisateur (c'est un UUID)
-      const userId = user.id;
-
-      // 2. Récupérer le panier du client
-      const { data: panierData, error: panierError } = await supabase
-        .from('panier')
-        .select('id_panier, id_entreprise')
-        .eq('id_client', userId)
-        .maybeSingle();
-
-      if (panierError) throw panierError;
-
-      if (!panierData) {
-        // Pas de panier existant
-        setCart([]);
-        setIdEntreprise(null);
-        setIdPanier(null);
-        setLoading(false);
-        return;
-      }
-
-      const { data: lignesData, error: lignesError } = await supabase
-        .from('ligne_panier')
-        .select(`
-          id_lignepan,
-          quantite,
-          prix_applique,
-          produits (
-            id,
-            nom_produit,
-            description_pro,
-            prix_produit,
-            prix_promo,
-            date_debut_promo,
-            date_fin_promo,
-            stock,
-            photos_produit,
-            id_entreprise
-          )
-        `)
-        .eq('id_panier', panierData.id_panier);    
-
-      if (lignesError) throw lignesError;
-
-       const cartItems = lignesData.map((ligne) => ({
+  const lignesVersItems = (lignes) =>
+    (lignes || [])
+      .filter((l) => l.produits)
+      .map((ligne) => ({
         ...ligne.produits,
         quantite: ligne.quantite,
         id_lignepan: ligne.id_lignepan,
         prix_applique: ligne.prix_applique ?? ligne.produits?.prix_produit,
-      }));   
+      }));
 
-      setCart(cartItems);
+  // ---------- Chargement du panier ----------
+  const loadCart = useCallback(async () => {
+    if (!userId) {
+      resetLocal();
+      return;
+    }
+
+    const versionDepart = versionRef.current;
+    setLoading(true);
+    try {
+      let panierData = null;
+      let lignes = [];
+
+      // 1 seule requête (panier + lignes + produits)
+      const { data, error } = await supabase
+        .from('panier')
+        .select(
+          `id_panier, id_entreprise,
+           ligne_panier ( id_lignepan, quantite, prix_applique, produits ( ${COLONNES_PRODUIT} ) )`
+        )
+        .eq('id_client', userId)
+        .maybeSingle();
+
+      if (!error) {
+        panierData = data;
+        lignes = data?.ligne_panier || [];
+      } else {
+        // Secours : méthode en 2 requêtes (ancienne méthode)
+        const { data: p, error: pErr } = await supabase
+          .from('panier')
+          .select('id_panier, id_entreprise')
+          .eq('id_client', userId)
+          .maybeSingle();
+        if (pErr) throw pErr;
+        panierData = p;
+        if (p) {
+          const { data: l, error: lErr } = await supabase
+            .from('ligne_panier')
+            .select(
+              `id_lignepan, quantite, prix_applique, produits ( ${COLONNES_PRODUIT} )`
+            )
+            .eq('id_panier', p.id_panier);
+          if (lErr) throw lErr;
+          lignes = l || [];
+        }
+      }
+
+      // Si le panier a été modifié localement pendant le chargement, on ignore ce résultat
+      if (versionRef.current !== versionDepart) return;
+
+      if (!panierData) {
+        resetLocal();
+        return;
+      }
+
+      setCart(lignesVersItems(lignes));
       setIdEntreprise(panierData.id_entreprise);
       setIdPanier(panierData.id_panier);
-
     } catch (error) {
       console.error('Erreur chargement panier:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [userId, resetLocal, setCart, setIdEntreprise, setIdPanier]);
 
-
-
-const addToCart = async (produit, quantite = 1) => {
-  if (!user) {
-    Alert.alert('Connexion requise', 'Connectez-vous pour ajouter au panier');
-    return;
-  }
-
- 
-  if (!produit.id_entreprise) {
-    console.error(' Produit sans id_entreprise:', produit);
-    Alert.alert(
-      'Erreur',
-      'Ce produit n\'est pas rattaché à une entreprise. Contactez le support.'
-    );
-    return;
-  }
-
-  setLoading(true);
-  try {
-    const userId = user.id;
-
-   
-    const { data: panierExistant, error: panierError } = await supabase
-      .from('panier')
-      .select('id_panier')
-      .eq('id_client', userId)
-      .maybeSingle();
-
-    if (panierError) throw panierError;
-
-    let panierId;
-
-    if (panierExistant) {
-     
-      panierId = panierExistant.id_panier;
-
-      const { error: updateEntrepriseError } = await supabase
-        .from('panier')
-        .update({ id_entreprise: produit.id_entreprise })
-        .eq('id_panier', panierId);
-
-      if (updateEntrepriseError) throw updateEntrepriseError;
-
-    } else {
-     
-      const { data: newPanier, error: createError } = await supabase
-        .from('panier')
-        .insert({
-          id_client: userId,
-          id_entreprise: produit.id_entreprise,
-        })
-        .select('id_panier')
-        .single();
-
-      if (createError) throw createError;
-      panierId = newPanier.id_panier;
-    }
-
-    setIdPanier(panierId);
-    setIdEntreprise(produit.id_entreprise);
-
-    const { data: existing, error: existingError } = await supabase
+  const supprimerPanierEnBase = async (panierId) => {
+    const { error: e1 } = await supabase
       .from('ligne_panier')
-      .select('id_lignepan, quantite')
-      .eq('id_panier', panierId)
-      .eq('id_produit', produit.id)
-      .maybeSingle();
-
-    if (existingError) throw existingError;
-
-    if (existing) {
-      // Mettre à jour la quantité
-      const nouvelleQuantite = existing.quantite + quantite;
-      const { error: updateError } = await supabase
-        .from('ligne_panier')
-        .update({ quantite: nouvelleQuantite })
-        .eq('id_lignepan', existing.id_lignepan);
-
-      if (updateError) throw updateError;
-
-       } else {
-      
-      const enPromo = estEnPromoActive(produit);
-      const prixApplique = enPromo
-        ? produit.prix_promo
-        : produit.prix_produit;
-
-      const { error: insertError } = await supabase
-        .from('ligne_panier')
-        .insert({
-          id_panier: panierId,
-          id_produit: produit.id,
-          quantite: quantite,
-          prix_applique: prixApplique,
-        });
-
-      if (insertError) throw insertError;
-
-      Alert.alert(' Succès', `${produit.nom_produit} ajouté au panier`);
-    }
-  
-    await loadCart();
-
-  } catch (error) {
-    console.error('Erreur ajout panier:', error);
-    Alert.alert('Erreur', 'Impossible d\'ajouter le produit');
-  } finally {
-    setLoading(false);
-  }
-};
-  
-
-  const removeFromCart = async (produitId) => {
-    if (!user) {
-      Alert.alert('Connexion requise', 'Connectez-vous pour modifier le panier');
-      return;
-    }
-
-    if (!idPanier) return;
-
-    setLoading(true);
-    try {
-     
-      const { error: deleteError } = await supabase
-        .from('ligne_panier')
-        .delete()
-        .eq('id_panier', idPanier)
-        .eq('id_produit', produitId);
-
-      if (deleteError) throw deleteError;
-
-      await loadCart();
-
-    } catch (error) {
-      console.error('Erreur suppression:', error);
-      Alert.alert('Erreur', 'Impossible de retirer le produit');
-    } finally {
-      setLoading(false);
-    }
+      .delete()
+      .eq('id_panier', panierId);
+    if (e1) throw e1;
+    const { error: e2 } = await supabase
+      .from('panier')
+      .delete()
+      .eq('id_panier', panierId);
+    if (e2) throw e2;
   };
 
-  
-  const updateQuantity = async (produitId, nouvelleQuantite, stock) => {
-    if (nouvelleQuantite > stock) {
-      Alert.alert('Stock insuffisant', `Stock disponible : ${stock} unités`);
-      return;
-    }
+  // ---------- Ajout au panier (instantané pour l'utilisateur) ----------
+  const ajouterInterne = useCallback(
+    async (produit, quantite, repartDeZero = false) => {
+      const cartAvant = cartRef.current;
+      const idPanierAvant = idPanierRef.current;
+      const idEntAvant = idEntrepriseRef.current;
 
-    if (nouvelleQuantite <= 0) {
-      await removeFromCart(produitId);
-      return;
-    }
+      const annuler = () => {
+        setCart(cartAvant);
+        setIdPanier(idPanierAvant);
+        setIdEntreprise(idEntAvant);
+      };
 
-    if (!user || !idPanier) return;
+      try {
+        const etatLocalFiable = !repartDeZero && !!idPanierRef.current;
+        let panierId = repartDeZero ? null : idPanierRef.current;
+        let entId = repartDeZero ? null : idEntrepriseRef.current;
 
-    setLoading(true);
-    try {
-     
-      const { error: updateError } = await supabase
-        .from('ligne_panier')
-        .update({ quantite: nouvelleQuantite })
-        .eq('id_panier', idPanier)
-        .eq('id_produit', produitId);
+        // État local inconnu -> on regarde en base (1 requête)
+        if (!panierId && !repartDeZero) {
+          const { data: p, error } = await supabase
+            .from('panier')
+            .select('id_panier, id_entreprise')
+            .eq('id_client', userId)
+            .maybeSingle();
+          if (error) throw error;
+          if (p) {
+            panierId = p.id_panier;
+            entId = p.id_entreprise;
+          }
+        }
 
-      if (updateError) throw updateError;
+        // Panier d'une autre entreprise
+        if (panierId && entId && entId !== produit.id_entreprise) {
+          Alert.alert(
+            'Panier différent',
+            "Votre panier contient déjà des produits d'une autre entreprise. Voulez-vous le vider pour ajouter ce produit ?",
+            [
+              { text: 'Annuler', style: 'cancel' },
+              {
+                text: 'Vider et ajouter',
+                onPress: async () => {
+                  try {
+                    await supprimerPanierEnBase(panierId);
+                    resetLocal();
+                    await ajouterInterne(produit, quantite, true);
+                  } catch (e) {
+                    console.error('Erreur vidage panier:', e);
+                    Alert.alert('Erreur', 'Impossible de vider le panier');
+                  }
+                },
+              },
+            ]
+          );
+          return;
+        }
 
-      // Mettre à jour localement (plus rapide)
-      setCart(prev =>
-        prev.map(item =>
-          item.id === produitId
-            ? { ...item, quantite: nouvelleQuantite }
-            : item
+        // Ligne existante ? (locale si fiable, sinon en base)
+        let existing = null;
+        if (etatLocalFiable) {
+          const loc = cartRef.current.find((i) => i.id === produit.id);
+          if (loc) existing = { id_lignepan: loc.id_lignepan, quantite: loc.quantite };
+        } else if (panierId) {
+          const { data: ex, error: exErr } = await supabase
+            .from('ligne_panier')
+            .select('id_lignepan, quantite')
+            .eq('id_panier', panierId)
+            .eq('id_produit', produit.id)
+            .maybeSingle();
+          if (exErr) throw exErr;
+          existing = ex;
+        }
+
+        const prixApplique = estEnPromoActive(produit)
+          ? produit.prix_promo
+          : produit.prix_produit;
+
+        // ----- Mise à jour IMMÉDIATE de l'écran -----
+        const baseCart = repartDeZero ? [] : cartRef.current;
+        let nouveauCart;
+        if (existing) {
+          const nouvelleQuantite = existing.quantite + quantite;
+          const trouve = baseCart.some((i) => i.id === produit.id);
+          nouveauCart = trouve
+            ? baseCart.map((i) =>
+                i.id === produit.id ? { ...i, quantite: nouvelleQuantite } : i
+              )
+            : [
+                ...baseCart,
+                {
+                  ...produit,
+                  quantite: nouvelleQuantite,
+                  id_lignepan: existing.id_lignepan,
+                  prix_applique: prixApplique,
+                },
+              ];
+          setCart(nouveauCart);
+          setIdEntreprise(produit.id_entreprise);
+          if (panierId) setIdPanier(panierId);
+
+          const { error: updateError } = await supabase
+            .from('ligne_panier')
+            .update({ quantite: nouvelleQuantite })
+            .eq('id_lignepan', existing.id_lignepan);
+          if (updateError) throw updateError;
+          return;
+        }
+
+        nouveauCart = [
+          ...baseCart,
+          {
+            ...produit,
+            quantite,
+            id_lignepan: null,
+            prix_applique: prixApplique,
+          },
+        ];
+        setCart(nouveauCart);
+        setIdEntreprise(produit.id_entreprise);
+
+        // Création du panier si besoin
+        if (!panierId) {
+          const { data: newPanier, error: createError } = await supabase
+            .from('panier')
+            .insert({ id_client: userId, id_entreprise: produit.id_entreprise })
+            .select('id_panier')
+            .single();
+          if (createError) throw createError;
+          panierId = newPanier.id_panier;
+        }
+        setIdPanier(panierId);
+
+        const { data: ligne, error: insertError } = await supabase
+          .from('ligne_panier')
+          .insert({
+            id_panier: panierId,
+            id_produit: produit.id,
+            quantite,
+            prix_applique: prixApplique,
+          })
+          .select('id_lignepan')
+          .single();
+        if (insertError) throw insertError;
+
+        // On range l'id de la ligne dans l'item local
+        setCart(
+          cartRef.current.map((i) =>
+            i.id === produit.id ? { ...i, id_lignepan: ligne.id_lignepan } : i
+          )
+        );
+      } catch (error) {
+        console.error('Erreur ajout panier:', error);
+        annuler();
+        Alert.alert('Erreur', "Impossible d'ajouter le produit");
+      }
+    },
+    [userId, resetLocal, setCart, setIdEntreprise, setIdPanier]
+  );
+
+  const addToCart = useCallback(
+    (produit, quantite = 1) => {
+      if (!userId) {
+        Alert.alert('Connexion requise', 'Connectez-vous pour ajouter au panier');
+        return Promise.resolve();
+      }
+
+      if (!produit?.id_entreprise) {
+        console.error('Produit sans id_entreprise:', produit);
+        Alert.alert(
+          'Erreur',
+          "Ce produit n'est pas rattaché à une entreprise. Contactez le support."
+        );
+        return Promise.resolve();
+      }
+
+      // Anti double-clic : même produit déjà en cours d'ajout -> on ignore
+      if (enCoursRef.current.has(produit.id)) return Promise.resolve();
+      enCoursRef.current.add(produit.id);
+
+      // Les ajouts passent l'un après l'autre (évite deux paniers créés en double)
+      const tache = fileAjoutRef.current
+        .then(() => ajouterInterne(produit, quantite))
+        .finally(() => enCoursRef.current.delete(produit.id));
+      fileAjoutRef.current = tache.catch(() => {});
+      return tache;
+    },
+    [userId, ajouterInterne]
+  );
+
+  // ---------- Retrait ----------
+  const removeFromCart = useCallback(
+    async (produitId) => {
+      if (!userId) {
+        Alert.alert('Connexion requise', 'Connectez-vous pour modifier le panier');
+        return;
+      }
+      const panierId = idPanierRef.current;
+      if (!panierId) return;
+
+      const cartAvant = cartRef.current;
+      setCart(cartAvant.filter((i) => i.id !== produitId)); // immédiat
+
+      try {
+        const { error: deleteError } = await supabase
+          .from('ligne_panier')
+          .delete()
+          .eq('id_panier', panierId)
+          .eq('id_produit', produitId);
+        if (deleteError) throw deleteError;
+      } catch (error) {
+        console.error('Erreur suppression:', error);
+        setCart(cartAvant);
+        Alert.alert('Erreur', 'Impossible de retirer le produit');
+      }
+    },
+    [userId, setCart]
+  );
+
+  // ---------- Quantité ----------
+  const updateQuantity = useCallback(
+    async (produitId, nouvelleQuantite, stock) => {
+      if (nouvelleQuantite > stock) {
+        Alert.alert('Stock insuffisant', `Stock disponible : ${stock} unités`);
+        return;
+      }
+
+      if (nouvelleQuantite <= 0) {
+        await removeFromCart(produitId);
+        return;
+      }
+
+      const panierId = idPanierRef.current;
+      if (!userId || !panierId) return;
+
+      const cartAvant = cartRef.current;
+      setCart(
+        cartAvant.map((i) =>
+          i.id === produitId ? { ...i, quantite: nouvelleQuantite } : i
         )
-      );
+      ); // immédiat
 
-    } catch (error) {
-      console.error('Erreur mise à jour:', error);
-      Alert.alert('Erreur', 'Impossible de mettre à jour la quantité');
-    } finally {
-      setLoading(false);
+      try {
+        const { error: updateError } = await supabase
+          .from('ligne_panier')
+          .update({ quantite: nouvelleQuantite })
+          .eq('id_panier', panierId)
+          .eq('id_produit', produitId);
+        if (updateError) throw updateError;
+      } catch (error) {
+        console.error('Erreur mise à jour:', error);
+        setCart(cartAvant);
+        Alert.alert('Erreur', 'Impossible de mettre à jour la quantité');
+      }
+    },
+    [userId, removeFromCart, setCart]
+  );
+
+  // ---------- Vider ----------
+  const clearCart = useCallback(async () => {
+    const panierId = idPanierRef.current;
+    if (!userId || !panierId) {
+      resetLocal();
+      return;
     }
-  };
 
-const clearCart = async () => {
-  if (!user || !idPanier) {
-    setCart([]);
-    setIdEntreprise(null);
-    setIdPanier(null);
-    return;
-  }
+    const cartAvant = cartRef.current;
+    const entAvant = idEntrepriseRef.current;
+    resetLocal(); // immédiat
 
-  setLoading(true);
-  try {
- 
-    const { error: deleteLignesError } = await supabase
-      .from('ligne_panier')
-      .delete()
-      .eq('id_panier', idPanier);
+    try {
+      await supprimerPanierEnBase(panierId);
+    } catch (error) {
+      console.error('Erreur vidage panier:', error);
+      setCart(cartAvant);
+      setIdEntreprise(entAvant);
+      setIdPanier(panierId);
+      Alert.alert('Erreur', 'Impossible de vider le panier');
+    }
+  }, [userId, resetLocal, setCart, setIdEntreprise, setIdPanier]);
 
-    if (deleteLignesError) throw deleteLignesError;
-    const { error: deletePanierError } = await supabase
-      .from('panier')
-      .delete()
-      .eq('id_panier', idPanier);
+  const getTotal = useCallback(
+    () =>
+      cart.reduce(
+        (sum, item) =>
+          sum + (item.prix_applique ?? item.prix_produit) * item.quantite,
+        0
+      ),
+    [cart]
+  );
 
-    if (deletePanierError) throw deletePanierError;
+  const getItemCount = useCallback(
+    () => cart.reduce((sum, item) => sum + item.quantite, 0),
+    [cart]
+  );
 
-    setCart([]);
-    setIdEntreprise(null);
-    setIdPanier(null);
-  } catch (error) {
-    console.error('Erreur vidage panier:', error);
-    Alert.alert('Erreur', 'Impossible de vider le panier');
-  } finally {
-    setLoading(false);
-  }
-};
- 
-
-  const clearCartAndAdd = async (produit, quantite) => {
-    await clearCart();
-    await addToCart(produit, quantite);
-  };
-
-  const getTotal = () => {
-    return cart.reduce(
-      (sum, item) =>
-        sum + (item.prix_applique ?? item.prix_produit) * item.quantite,
-      0
-    );
-  };
-
-  const getItemCount = () => {
-    return cart.reduce((sum, item) => sum + item.quantite, 0);
-  };
-
-
+  // Se relance seulement quand l'UTILISATEUR change (pas à chaque nouvel objet user)
   useEffect(() => {
-    if (user) {
+    if (userId) {
       loadCart();
     } else {
-      setCart([]);
-      setIdEntreprise(null);
-      setIdPanier(null);
+      resetLocal();
     }
-  }, [user]);
+  }, [userId, loadCart, resetLocal]);
 
-  
-
-  const value = {
-    cart,
-    loading,
-    idEntreprise,
-    idPanier,
-    addToCart,
-    removeFromCart,
-    updateQuantity,
-    clearCart,
-    getTotal,
-    getItemCount,
-    refreshCart: loadCart,
-  };
-
-  return (
-    <CartContext.Provider value={value}>
-      {children}
-    </CartContext.Provider>
+  const value = useMemo(
+    () => ({
+      cart,
+      loading,
+      idEntreprise,
+      idPanier,
+      addToCart,
+      removeFromCart,
+      updateQuantity,
+      clearCart,
+      getTotal,
+      getItemCount,
+      refreshCart: loadCart,
+    }),
+    [
+      cart,
+      loading,
+      idEntreprise,
+      idPanier,
+      addToCart,
+      removeFromCart,
+      updateQuantity,
+      clearCart,
+      getTotal,
+      getItemCount,
+      loadCart,
+    ]
   );
+
+  return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 };
 
 export const useCart = () => {

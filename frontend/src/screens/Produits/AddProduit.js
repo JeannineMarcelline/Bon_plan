@@ -22,7 +22,7 @@ import { decode } from 'base64-arraybuffer';
 import { getConfigCategorie } from '../../Config/categorieConfig';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
-const Max_photo = 1;
+const Max_photo = 5;
 
 export default function AddProduit ({navigation, route}) {
 
@@ -39,14 +39,18 @@ const [upLoading, setUpLoading] = useState(false);
 const [chargementInitial, setChargementInitial] = useState(true);
 
 const [mots, setMots] = useState(getConfigCategorie(null).vocabulaire);
-const [configCat, setConfigCat] = useState(getConfigCategorie(null)); // MODIFIÉ : on garde toute la config de la catégorie
+const [configCat, setConfigCat] = useState(getConfigCategorie(null)); 
+const [nomCategorie, setNomCategorie] = useState(null);
 
-// MODIFIÉ : champs affichés seulement si la catégorie ne les cache pas
-// (si la ligne n'existe pas dans la config -> true, donc rien ne change pour les autres catégories)
 const afficherStock = configCat.afficherStock !== false;
 const afficherPromotion = configCat.afficherPromotion !== false;
-const [entrepriseId, setEntrepriseId] = useState(null);
 
+const estImmobilier = nomCategorie === 'Immobilier';
+const [typeBien, setTypeBien] = useState('vente'); // 'vente' ou 'location'
+const [surface, setSurface] = useState('');
+const [quartier, setQuartier] = useState('')
+
+const [entrepriseId, setEntrepriseId] = useState(null);
 const [enPromo, setEnPromo] = useState(false);
 const [prixPromo, setPrixPromo] = useState('');
 const [dateDebutPromo, setDateDebutPromo] = useState(null);
@@ -78,7 +82,8 @@ const initialiser = async () => {
       setEntrepriseId(entreprise.id);
       const config = getConfigCategorie(entreprise.categories?.nom || null);
       setMots(config.vocabulaire);
-      setConfigCat(config); // MODIFIÉ
+      setConfigCat(config);
+      setNomCategorie(entreprise.categories?.nom || null);
     }
 
     if (estModification) {
@@ -107,6 +112,12 @@ const chargerProduitExistant = async () => {
       setDescription_pro(data.description_pro || '');
       setStock(data.stock?.toString() || '');
       setPhotos_produit(data.photos_produit || []);
+
+    if (data.details) {
+        if (data.details.typeBien) setTypeBien(data.details.typeBien);
+        if (data.details.surface != null) setSurface(data.details.surface.toString());
+        if (data.details.quartier) setQuartier(data.details.quartier);
+      }  
 
  if(data.prix_promo != null) {
     setEnPromo(true);
@@ -166,7 +177,7 @@ const pickImage = async () => {
   });
 
   if (!result.canceled) {
-    setPhotos_produit([result.assets[0].uri]);
+    setPhotos_produit([...photos_produit, result.assets[0].uri]);
   }
 };
 
@@ -202,6 +213,8 @@ return data.publicUrl;
 }
 };
 
+
+
 const handleSubmit = async () => {
 
 if(!nom_produit || !prix_produit || (afficherStock && !stock)) { // MODIFIÉ : stock obligatoire seulement s'il est affiché
@@ -209,54 +222,14 @@ if(!nom_produit || !prix_produit || (afficherStock && !stock)) { // MODIFIÉ : s
   return;
 }
 
-if(enPromo) {
-
- if(!prixPromo || !dateDebutPromo || !dateFinPromo || !heureDebutPromo || !heureFinPromo) {
-  
-  Alert.alert(
-    'Promo incomplète',
-    'Renseignez le prix promo, la date de début et la date de fin.'
-  );
-  return;
- }
-
- if(parseFloat(prixPromo) >= parseFloat(prix_produit)) {
-  Alert.alert(
-    'Prix promo invalide',
-    'Le prix promo doit être inférieur au prix normal.'
-  );
-  return;
- }
-
- const debutComplet = new Date(dateDebutPromo);
- debutComplet.setHours(heureDebutPromo.getHours(), heureDebutPromo.getMinutes(), 0, 0);
- 
- const finComplet = new Date(dateFinPromo);
-  finComplet.setHours(heureFinPromo.getHours(), heureFinPromo.getMinutes(), 0, 0);
-
-  if(finComplet <= debutComplet ){
-      Alert.alert('Dates incohérentes', `La fin (${finComplet.toLocaleString('fr-FR')}) doit être après le début (${debutComplet.toLocaleString('fr-FR')}).`);
-     return;
+if (estImmobilier) {
+  if (!surface || !quartier) {
+    Alert.alert('Erreur', 'Veuillez renseigner la surface et le quartier.');
+    return;
   }
-
-const dureeH = (finComplet - debutComplet) / (1000 * 60 * 60);
- if (dureeH < 1) {
-   Alert.alert(
-     'Durée trop courte',
-     'La promotion doit durer au moins 1 heure.'
-   );
-   return;
- }
-
-  if (debutComplet < new Date()) {
-   Alert.alert(
-     'Date invalide',
-     'La promotion ne peut pas commencer dans le passé.'
-   );
-   return;
- }
-
 }
+
+
 
 try{
 setUpLoading(true);
@@ -279,7 +252,7 @@ if(url) photoUrls.push(url);
 }
 }
 
-// ⭐ Construire les dates complètes (date + heure combinées)
+
 let dateDebutComplete = null;
 let dateFinComplete = null;
 
@@ -301,6 +274,15 @@ if (enPromo) {
   );
 }
 
+let detailsObj = null;
+if (estImmobilier) {
+  detailsObj = {
+    typeBien: typeBien,                        
+    surface: parseInt(surface) || 0,
+    quartier: quartier,
+  };
+}
+
 const donneesProduit = {
   nom_produit,
   description_pro,
@@ -317,6 +299,7 @@ const donneesProduit = {
   heure_fin_promo: enPromo
     ? `${String(heureFinPromo.getHours()).padStart(2, '0')}:${String(heureFinPromo.getMinutes()).padStart(2, '0')}:00`
     : null,
+    details: detailsObj,
 };
 
 if (estModification) {
@@ -419,8 +402,57 @@ const nomLabel = mots.produit.charAt(0).toUpperCase() + mots.produit.slice(1);
               )}
             </View>
 
-            {/* ⭐ SECTION PROMO */}
-            {/* MODIFIÉ : promotion cachée si afficherPromotion === false */}
+            {estImmobilier && (
+              <View style={styles.immobilierSection}>
+                <Text style={styles.immobilierTitle}>Informations du bien</Text>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Type de bien *</Text>
+                  <View style={styles.typeRow}>
+                    <TouchableOpacity
+                      style={[styles.typeBtn, typeBien === 'vente' && styles.typeBtnActif]}
+                      onPress={() => setTypeBien('vente')}
+                    >
+                      <Text style={[styles.typeBtnText, typeBien === 'vente' && styles.typeBtnTextActif]}>
+                        Vente
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.typeBtn, typeBien === 'location' && styles.typeBtnActif]}
+                      onPress={() => setTypeBien('location')}
+                    >
+                      <Text style={[styles.typeBtnText, typeBien === 'location' && styles.typeBtnTextActif]}>
+                        Location
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.row}>
+                  <View style={[styles.inputGroup, styles.halfWidth]}>
+                    <Text style={styles.label}>Surface (m²) *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: 120"
+                      keyboardType="numeric"
+                      value={surface}
+                      onChangeText={setSurface}
+                    />
+                  </View>
+                  <View style={[styles.inputGroup, styles.halfWidth]}>
+                    <Text style={styles.label}>Quartier *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Ex: Analakely"
+                      value={quartier}
+                      onChangeText={setQuartier}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* SECTION PROMO */}
             {afficherPromotion && (
             <View style={styles.promoSection}>
               <TouchableOpacity
@@ -615,30 +647,30 @@ const nomLabel = mots.produit.charAt(0).toUpperCase() + mots.produit.slice(1);
             {/* MODIFIÉ : fin du bloc promo conditionnel */}
 
    <View style={styles.inputGroup}>
-  <Text style={styles.label}>Photo</Text>
+  <Text style={styles.label}>Photos ({photos_produit.length}/{Max_photo})</Text>
 
   {photos_produit.length === 0 ? (
-   
     <TouchableOpacity style={styles.photoButton} onPress={pickImage}>
-      <Text style={styles.photoButtonText}>📷 Choisir une photo</Text>
+      <Text style={styles.photoButtonText}>📷 Choisir des photos</Text>
     </TouchableOpacity>
   ) : (
-  
-    <View style={styles.photoPreviewWrap}>
-      <Image source={{ uri: photos_produit[0] }} style={styles.photoPreview} />
-      <TouchableOpacity style={styles.removePhotoBtn} onPress={() => removePhoto(0)}>
-        <Ionicons name="close-circle" size={22} color="#DC2626" />
-      </TouchableOpacity>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {photos_produit.map((uri, index) => (
+        <View key={index} style={styles.photoPreviewWrap}>
+          <Image source={{ uri }} style={styles.photoPreview} />
+          <TouchableOpacity style={styles.removePhotoBtn} onPress={() => removePhoto(index)}>
+            <Ionicons name="close-circle" size={22} color="#DC2626" />
+          </TouchableOpacity>
+        </View>
+      ))}
+      {photos_produit.length < Max_photo && (
+        <TouchableOpacity style={styles.addPhotoBtn} onPress={pickImage}>
+          <Ionicons name="add" size={30} color="#9CA3AF" />
+        </TouchableOpacity>
+      )}
     </View>
   )}
-
-  {photos_produit.length > 0 && (
-    <TouchableOpacity style={styles.changePhotoButton} onPress={pickImage}>
-      <Text style={styles.changePhotoButtonText}>Changer la photo</Text>
-    </TouchableOpacity>
-  )}
 </View>
-
             <TouchableOpacity
               style={[styles.submitButton, upLoading && { opacity: 0.6 }]}
               onPress={handleSubmit}
@@ -658,6 +690,17 @@ const nomLabel = mots.produit.charAt(0).toUpperCase() + mots.produit.slice(1);
 }
 
 const styles = StyleSheet.create({
+    addPhotoBtn: {
+    width: 90,
+    height: 90,
+    borderRadius: 8,
+    backgroundColor: '#F9FAFB',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center',
+  }, 
   container: { flex: 1, backgroundColor: '#F9FAFB' },
   scrollContent: { padding: 16, paddingBottom: 40 },
   header: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
@@ -788,5 +831,44 @@ changePhotoButtonText: {
   },
   dateBtnPlaceholder: {
     color: '#9CA3AF',
+  },
+  immobilierSection: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  immobilierTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E40AF',
+    marginBottom: 12,
+  },
+  typeRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  typeBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: '#fff',
+  },
+  typeBtnActif: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  typeBtnText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#374151',
+  },
+  typeBtnTextActif: {
+    color: '#FFFFFF',
   },
 });

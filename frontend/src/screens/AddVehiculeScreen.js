@@ -113,7 +113,6 @@ const uploadPhoto = async (uri, userId) => {
 
   if (vehiculeError) throw vehiculeError;
 
-// trajet dans le AddTrajet
 
   const placesACreer = [];
   for (let i = 1; i <= parseInt(capacite); i++) {
@@ -198,7 +197,6 @@ const uploadPhoto = async (uri, userId) => {
           </View>
 
 
-          {/* ===== NOUVEAU CHAMP ===== */}
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Places à côté du chauffeur</Text>
             <View style={styles.row}>

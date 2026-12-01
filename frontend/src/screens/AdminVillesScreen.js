@@ -47,7 +47,6 @@ export default function AdminVillesScreen() {
     loadVilles();
   }, []);
 
-  /** ajout de villes */
   const AddVilles = async () => {
     if (!nom.trim()) {
       Alert.alert('Erreur', 'le nom de la ville est obligatoire');
@@ -71,7 +70,7 @@ export default function AdminVillesScreen() {
     }
   };
 
-  /** Modifier les villes */
+
   const EditVille = async () => {
     if (!nom.trim()) {
       Alert.alert('Erreur', 'le nom de ville est obligatoire');
@@ -100,7 +99,7 @@ export default function AdminVillesScreen() {
     }
   }
 
-  /** Supprimer les villes */
+
   const deleteVille = (id, nom) => {
     Alert.alert(
       'Confirmation',
@@ -130,7 +129,7 @@ export default function AdminVillesScreen() {
     );
   };
 
-  /** modal pour ajouter */
+
   const openAddModal = () => {
     setModalMode('add');
     setNom('');
@@ -139,7 +138,6 @@ export default function AdminVillesScreen() {
     setSelectedId(null);
   };
 
-  /** Modal pour modifier */
   const openEditModal = (item) => {
     setModalMode('edit');
     setNom(item.nom || '');
@@ -148,10 +146,10 @@ export default function AdminVillesScreen() {
     setModalVisible(true);
   };
 
-  // MODIFIE: Rendu d'une ligne avec nouveau design
+
    const RenderItem = ({ item }) => (
     <View style={styles.card}>
-      {/* COLONNE GAUCHE - Infos */}
+   
       <View style={styles.cardContent}>
         <Text style={styles.cardTitle}>{item.nom}</Text>
         <View style={styles.cardInfo}>
@@ -159,13 +157,13 @@ export default function AdminVillesScreen() {
           <Text style={styles.cardSubtitle}>{item.region || 'Région non définie'}</Text>
         </View>
         <View style={styles.cardInfo}>
-          {/* MODIFIE: Hash à la place de ? */}
+        
           <Ionicons  size={14} color="#9CA3AF" />
           <Text style={styles.cardId}>ID: {item.id}</Text>
         </View>
       </View>
 
-      {/* COLONNE DROITE - Actions avec couleurs */}
+  
       <View style={styles.cardActions}>
         <TouchableOpacity
           style={[styles.actionButton, styles.actionEdit]}
@@ -224,7 +222,6 @@ export default function AdminVillesScreen() {
         }
       />
 
-      {/* Modal ajout et modification */}
       <Modal
         animationType="slide"
         transparent={true}
@@ -275,7 +272,7 @@ export default function AdminVillesScreen() {
   );
 }
 
-// ===== STYLES =====
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -313,7 +310,6 @@ const styles = StyleSheet.create({
     marginLeft: 40,
   },
 
-  // Bouton Ajouter
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -343,7 +339,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
 
-  // Card
+
   card: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
@@ -360,7 +356,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 
-  // COLONNE GAUCHE - Infos
+
   cardContent: {
     flex: 1,
   },
@@ -385,7 +381,7 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
   },
 
-  // COLONNE DROITE - Actions avec couleurs
+
   cardActions: {
     flexDirection: 'row',
     gap: 4,

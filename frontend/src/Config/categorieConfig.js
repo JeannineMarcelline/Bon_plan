@@ -1,9 +1,7 @@
 export const CATEGORIE_CONFIG = {
 
-  // ─────────── MODE RESERVATION_DUREE ───────────
-
   'Hôtel': {
-    mode: 'reservation_duree',
+    mode: 'reservation',
     besoinDuree: true,
     besoinAdresse: false,
     vocabulaire: {
@@ -14,6 +12,45 @@ export const CATEGORIE_CONFIG = {
       stock: 'Chambres disponibles', description: 'Détails de la chambre', prix: 'Tarif / nuit',
     },
     raisonsAnnulation: ['Chambre indisponible à ces dates', 'Surcharge de réservations', 'Problème de maintenance', 'Erreur de tarif', 'Autre'],
+  },
+
+   'Vente': {
+    mode: 'commande',
+    besoinDuree: false,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'article', produitPluriel: 'articles', article: 'article', articlePluriel: 'articles',
+      panier: 'panier', commande: 'commande', commandePluriel: 'commandes',
+      livraison: 'livraison', verbeCommande: 'Commander',
+      stock: 'Stock disponible', description: 'Description', prix: 'Prix',
+    },
+    raisonsAnnulation: ['Rupture de stock', 'Trop de commandes', 'Erreur de prix', 'Autre'],
+  },
+
+   'Restaurant': {
+    mode: 'commande',
+    besoinDuree: false,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'plat', produitPluriel: 'plats', article: 'plat', articlePluriel: 'plats',
+      panier: 'panier', commande: 'commande', commandePluriel: 'commandes',
+      livraison: 'livraison', verbeCommande: 'Commander',
+      stock: 'Plats disponibles', description: 'Description du plat', prix: 'Prix',
+    },
+    raisonsAnnulation: ['Rupture de stock', 'Trop de commandes en cours', 'Ingrédient manquant', 'Erreur de prix', 'Autre'],
+  },
+
+   'Formation': {
+    mode: 'reservation_duree',
+    besoinDuree: true,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'formation', produitPluriel: 'formations', article: 'formation', articlePluriel: 'formations',
+      panier: 'sélection', commande: 'inscription', commandePluriel: 'inscriptions',
+      livraison: 'session', verbeCommande: "S'inscrire",
+      stock: 'Places disponibles', description: 'Programme de la formation', prix: 'Frais de formation',
+    },
+    raisonsAnnulation: ['Formation annulée', 'Nombre minimum non atteint', 'Problème de formateur', 'Erreur de tarif', 'Autre'],
   },
 
   'Cyber café': {
@@ -82,19 +119,6 @@ export const CATEGORIE_CONFIG = {
   },
 
 
-  'Restaurant': {
-    mode: 'commande',
-    besoinDuree: false,
-    besoinAdresse: true,
-    vocabulaire: {
-      produit: 'plat', produitPluriel: 'plats', article: 'plat', articlePluriel: 'plats',
-      panier: 'panier', commande: 'commande', commandePluriel: 'commandes',
-      livraison: 'livraison', verbeCommande: 'Commander',
-      stock: 'Plats disponibles', description: 'Description du plat', prix: 'Prix',
-    },
-    raisonsAnnulation: ['Rupture de stock', 'Trop de commandes en cours', 'Ingrédient manquant', 'Erreur de prix', 'Autre'],
-  },
-
   'Boulangerie / Pâtisserie': {
     mode: 'commande',
     besoinDuree: false,
@@ -108,18 +132,7 @@ export const CATEGORIE_CONFIG = {
     raisonsAnnulation: ['Rupture de stock', 'Trop de commandes', 'Erreur de prix', 'Autre'],
   },
 
-  'Vente': {
-    mode: 'commande',
-    besoinDuree: false,
-    besoinAdresse: true,
-    vocabulaire: {
-      produit: 'article', produitPluriel: 'articles', article: 'article', articlePluriel: 'articles',
-      panier: 'panier', commande: 'commande', commandePluriel: 'commandes',
-      livraison: 'livraison', verbeCommande: 'Commander',
-      stock: 'Stock disponible', description: 'Description', prix: 'Prix',
-    },
-    raisonsAnnulation: ['Rupture de stock', 'Trop de commandes', 'Erreur de prix', 'Autre'],
-  },
+
 
   'Pharmacie': {
     mode: 'commande',
@@ -177,9 +190,9 @@ export const CATEGORIE_CONFIG = {
 
   'Photographe': {
     mode: 'devis',
-    afficherStock: false,      // MODIFIÉ : cache le champ stock/disponibilité
-    afficherPromotion: false,  // MODIFIÉ : cache la promotion
-    typeDemande: 'contact',        // MODIFIÉ : utilisé plus tard pour la table demandes
+    afficherStock: false,      
+    afficherPromotion: false,  
+    typeDemande: 'contact',      
     besoinDuree: false,
     besoinAdresse: true,
     vocabulaire: {
@@ -193,9 +206,9 @@ export const CATEGORIE_CONFIG = {
 
   'Immobilier': {
     mode: 'devis',
-    afficherStock: false,      // MODIFIÉ : cache le champ stock/disponibilité
-    afficherPromotion: false,  // MODIFIÉ : cache la promotion
-    typeDemande: 'visite',        // MODIFIÉ : utilisé plus tard pour la table demandes
+    afficherStock: false,      
+    afficherPromotion: false,  
+    typeDemande: 'visite',       
     besoinDuree: false,
     besoinAdresse: true,
     vocabulaire: {
@@ -209,9 +222,9 @@ export const CATEGORIE_CONFIG = {
 
   'Activités professionnelles': {
     mode: 'devis',
-    afficherStock: false,      // MODIFIÉ : cache le champ stock/disponibilité
-    afficherPromotion: false,  // MODIFIÉ : cache la promotion
-    typeDemande: 'devis',        // MODIFIÉ : utilisé plus tard pour la table demandes
+    afficherStock: false,      
+    afficherPromotion: false, 
+    typeDemande: 'devis',        
     besoinDuree: false,
     besoinAdresse: true,
     vocabulaire: {
@@ -225,9 +238,9 @@ export const CATEGORIE_CONFIG = {
 
   'Services': {
     mode: 'devis',
-    afficherStock: false,      // MODIFIÉ : cache le champ stock/disponibilité
-    afficherPromotion: false,  // MODIFIÉ : cache la promotion
-    typeDemande: 'devis',        // MODIFIÉ : utilisé plus tard pour la table demandes
+    afficherStock: false,     
+    afficherPromotion: false, 
+    typeDemande: 'devis',       
     besoinDuree: false,
     besoinAdresse: true,
     vocabulaire: {
@@ -238,7 +251,52 @@ export const CATEGORIE_CONFIG = {
     },
     raisonsAnnulation: ['Service indisponible', 'Surcharge de demandes', 'Erreur de tarif', 'Autre'],
   },
+ 
 
+  'Beauté': {
+    mode: 'rendez_vous',
+    afficherStock: false,
+    afficherPromotion: false,
+    besoinDuree: false,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'prestation', produitPluriel: 'prestations', article: 'prestation', articlePluriel: 'prestations',
+      panier: null, commande: 'rendez-vous', commandePluriel: 'rendez-vous',
+      livraison: 'rendez-vous', verbeCommande: 'Prendre rendez-vous',
+      stock: 'Disponibilité', description: 'Description de la prestation', prix: 'Tarif',
+    },
+    raisonsAnnulation: ['Indisponible à cette heure', 'Surcharge de rendez-vous', 'Erreur de tarif', 'Autre'],
+  },
+
+  'Coiffeur': {
+    mode: 'rendez_vous',
+    afficherStock: false,
+    afficherPromotion: false,
+    besoinDuree: false,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'prestation', produitPluriel: 'prestations', article: 'prestation', articlePluriel: 'prestations',
+      panier: null, commande: 'rendez-vous', commandePluriel: 'rendez-vous',
+      livraison: 'rendez-vous', verbeCommande: 'Prendre rendez-vous',
+      stock: 'Disponibilité', description: 'Description de la prestation', prix: 'Tarif',
+    },
+    raisonsAnnulation: ['Indisponible à cette heure', 'Surcharge de rendez-vous', 'Erreur de tarif', 'Autre'],
+  },
+
+  'Santé': {
+    mode: 'rendez_vous',
+    afficherStock: false,
+    afficherPromotion: false,
+    besoinDuree: false,
+    besoinAdresse: true,
+    vocabulaire: {
+      produit: 'consultation', produitPluriel: 'consultations', article: 'consultation', articlePluriel: 'consultations',
+      panier: null, commande: 'rendez-vous', commandePluriel: 'rendez-vous',
+      livraison: 'rendez-vous', verbeCommande: 'Prendre rendez-vous',
+      stock: 'Disponibilité', description: 'Description de la consultation', prix: 'Tarif',
+    },
+    raisonsAnnulation: ['Indisponible à cette heure', 'Surcharge de rendez-vous', 'Erreur de tarif', 'Autre'],
+  },
   // ─────────── FALLBACK ───────────
 
   default: {

@@ -67,11 +67,11 @@ const besoinAdresse = config.besoinAdresse;
 const mots = config.vocabulaire;
 
 const generateReference = async () => {
-  // On tente d'abord la fonction SQL (jolie référence incrémentale)
+ 
   const { data, error } = await supabase.rpc('generer_reference');
 
   if (!error && data) {
-    // Vérifier que la référence n'est pas déjà prise
+   
     const { data: existante } = await supabase
       .from('commande')
       .select('id_commande')
@@ -79,14 +79,14 @@ const generateReference = async () => {
       .maybeSingle();
 
     if (!existante) {
-      // La référence est libre, on l'utilise
+
       return data;
     }
-    // Sinon, on tombe dans le fallback ci-dessous
+   
     console.warn('Référence déjà utilisée, fallback sur timestamp');
   }
 
-  // Fallback : référence basée sur le timestamp (toujours unique)
+
   const date = new Date();
   const ref = `BPM-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}-${Date.now()}`;
   return ref;
@@ -138,7 +138,7 @@ const formatDateFr = (date) => {
 
 
 const onChangeDateDebut = (event, selectedDate) => {
-  // Sur Android, le picker se ferme après validation
+
   if (Platform.OS === 'android') setShowPickerDebut(false);
 
   if (event.type === 'dismissed') return;
@@ -146,7 +146,6 @@ const onChangeDateDebut = (event, selectedDate) => {
   if (selectedDate) {
     setDateDebut(selectedDate);
 
-    // Si dateFin est avant dateDebut, on la remet à dateDebut
     if (dateFin && dateFin < selectedDate) {
       setDateFin(null);
     }
@@ -159,7 +158,6 @@ const onChangeDateFin = (event, selectedDate) => {
   if (selectedDate) setDateFin(selectedDate);
 };
 
-//formatage heure
 
 const formatHeureFr = (date) => {
 
@@ -272,19 +270,29 @@ if (items.length === 0) {
     try{
 
 const userId = user.id;
-const reference = await generateReference();
 
 const totalCommande = total;
 
-// On verifie le stock avant
-for (const item of items) {
-  const { data: produit, error: stockError } = await supabase
-    .from('produits')
-    .select('stock')
-    .eq('id', item.id)
-    .maybeSingle();
+// MODIFIÉ : la référence ET le stock sont demandés en même temps (avant : l'un après l'autre)
+// MODIFIÉ : un seul appel pour le stock de tous les produits (avant : 1 appel par produit)
+const idsProduits = items.map((item) => item.id);
+const [reference, { data: stocks, error: stockError }] = await Promise.all([
+  generateReference(),
+  supabase.from('produits').select('id, stock').in('id', idsProduits),
+]);
 
-  if (stockError || !produit) {
+if (stockError || !stocks) {
+  Alert.alert('Erreur', 'Produit introuvable');
+  setLoading(false);
+  isSubmitting.current = false;
+  return;
+}
+
+for (const item of items) {
+  // MODIFIÉ : on cherche le produit dans la liste déjà reçue (pas de nouvel appel)
+  const produit = stocks.find((p) => String(p.id) === String(item.id));
+
+  if (!produit) {
     Alert.alert('Erreur', 'Produit introuvable');
     setLoading(false);
     isSubmitting.current = false;
@@ -302,7 +310,6 @@ for (const item of items) {
   }
 }
 
-   // créer la commande 
 const { data: commande, error: commandeError } = await supabase
 .from('commande')
 .insert({
@@ -314,7 +321,7 @@ const { data: commande, error: commandeError } = await supabase
     adresse_livraison: besoinAdresse ? adresse.trim() : null,
     telephone_livraison: telephone.trim(),
     notes: notes.trim(),
-    mode_paiement: 'cash',
+    mode_paiement: null,
     date_commande: new Date().toISOString(),
    date_debut: besoinDuree
   ? combinerDateHeure(dateDebut, heureDebut).toISOString()
@@ -327,6 +334,8 @@ date_fin: besoinDuree
 .single();
 
 if (commandeError) throw commandeError;
+
+
 
 const lignes = items.map((item) => ({
   id_commande: commande.id_commande,
@@ -343,6 +352,8 @@ const { error: ligneError } = await supabase
 if (ligneError) throw ligneError;
 
 
+// MODIFIÉ : la notification part en arrière-plan, on n'attend plus sa réponse pour afficher la confirmation
+(async () => {
 try {
 
   const { data: entrepriseData, error: entError } = await supabase
@@ -393,9 +404,10 @@ try {
     }
   }
 } catch (notifErr) {
-  // On n'interrompt pas la commande si la notif échoue
+
   console.error('Erreur notif (non bloquant):', notifErr);
 }
+})(); // MODIFIÉ : fin de la notification en arrière-plan
 
 
 
@@ -789,5 +801,3 @@ heureButtonFlex: {
 },
 
 });
-
-

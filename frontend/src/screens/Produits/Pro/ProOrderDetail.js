@@ -33,22 +33,9 @@ const STATUTS = {
     color: '#3B82F6',
     bgColor: '#DBEAFE',
     icon: 'checkmark-circle-outline',
-    suivant: 'expédiée',   // sera null pour les catégories à durée (calculé après)
+    suivant: null,   // sera null pour les catégories à durée (calculé après)
   },
-  expédiée: {
-    label: 'Expédiée',
-    color: '#8B5CF6',
-    bgColor: '#EDE9FE',
-    icon: 'rocket-outline',
-    suivant: 'livrée',
-  },
-  livrée: {
-    label: 'Livrée',
-    color: '#10B981',
-    bgColor: '#D1FAE5',
-    icon: 'checkmark-done-circle-outline',
-    suivant: null,
-  },
+ 
   annulée: {
     label: 'Annulée',
     color: '#EF4444',
@@ -67,7 +54,7 @@ export default function ProOrderDetailScreen({ navigation, route }) {
   const [updating, setUpdating] = useState(false);
   const [categorieEntreprise, setCategorieEntreprise] = useState(null);
 
-  // Modale d'annulation
+
   const [modalVisible, setModalVisible] = useState(false);
   const [raisonChoisie, setRaisonChoisie] = useState(null);
   const [raisonLibre, setRaisonLibre] = useState('');
@@ -107,6 +94,7 @@ export default function ProOrderDetailScreen({ navigation, route }) {
           paye,
           mode_paiement_reel,
           date_paiement,
+          date_limite_paiement,
           raison_annulation,
           utilisateurs:utilisateurs!commande_id_client_fkey (
             nom,
@@ -153,7 +141,7 @@ export default function ProOrderDetailScreen({ navigation, route }) {
     const statutInfo = STATUTS[nouveauStatut];
     if (!statutInfo) return;
 
-    // Vérification du stock si passage à "confirmée"
+  
     if (nouveauStatut === 'confirmée') {
       const { data, error } = await supabase
         .from('commande')
@@ -188,31 +176,22 @@ export default function ProOrderDetailScreen({ navigation, route }) {
           onPress: async () => {
             setUpdating(true);
             try {
-              // Décrémenter le stock si confirmée
+             
+              // Le stock ne baisse PAS à la confirmation : il baisse au paiement du client.
+              const miseAJour = { statut: nouveauStatut };
               if (nouveauStatut === 'confirmée') {
-                const { data } = await supabase
-                  .from('commande')
-                  .select(`ligne_commande (id_produit, quantite)`)
-                  .eq('id_commande', commandeId)
-                  .single();
-
-                for (const ligne of data?.ligne_commande || []) {
-                  await supabase.rpc('decrementer_stock', {
-                    p_produit_id: ligne.id_produit,
-                    p_quantite: ligne.quantite,
-                  });
-                }
+                miseAJour.date_confirmation = new Date().toISOString();
+                miseAJour.date_limite_paiement = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
               }
 
-              // Mettre à jour le statut
               const { error } = await supabase
                 .from('commande')
-                .update({ statut: nouveauStatut })
+                .update(miseAJour)
                 .eq('id_commande', commandeId);
 
               if (error) throw error;
 
-              // Notifier le client
+           
               await supabase.from('notifications').insert({
                 utilisateur_id: commande.id_client,
                 titre: `${mots.commande.charAt(0).toUpperCase() + mots.commande.slice(1)} #${commande.reference}`,
@@ -275,26 +254,61 @@ export default function ProOrderDetailScreen({ navigation, route }) {
       ? raisonLibre.trim().length >= 5
       : !!raisonChoisie;
 
+  // ===== AJOUT : le pro accorde 24 h de plus au client pour payer =====
+  const prolongerDelai = () => {
+    Alert.alert(
+      'Prolonger le délai',
+      'Accorder 24 heures de plus au client pour payer ?',
+      [
+        { text: 'Non', style: 'cancel' },
+        {
+          text: 'Oui, prolonger',
+          onPress: async () => {
+            setUpdating(true);
+            try {
+              const actuelle = commande.date_limite_paiement
+                ? new Date(commande.date_limite_paiement).getTime()
+                : 0;
+              const base = Math.max(actuelle, Date.now());
+              const nouvelle = new Date(base + 24 * 3600 * 1000);
+
+              const { error } = await supabase
+                .from('commande')
+                .update({ date_limite_paiement: nouvelle.toISOString() })
+                .eq('id_commande', commandeId)
+                .eq('statut', 'confirmée');
+              if (error) throw error;
+
+              await supabase.from('notifications').insert({
+                utilisateur_id: commande.id_client,
+                titre: `Délai de paiement prolongé`,
+                message: `Le professionnel vous accorde un délai supplémentaire pour la commande #${commande.reference}. À payer avant le ${nouvelle.toLocaleDateString('fr-FR')} à ${nouvelle.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}.`,
+                lue: false,
+              });
+
+              await loadCommande();
+            } catch (e) {
+              console.error('Erreur prolongation:', e);
+              Alert.alert('Erreur', 'Impossible de prolonger le délai.');
+            } finally {
+              setUpdating(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+  // ===== FIN AJOUT =====
+
   const confirmerAnnulation = async () => {
     if (!raisonValide) return;
     fermerModaleAnnulation();
     setUpdating(true);
 
     try {
-      // Remettre le stock si nécessaire
-      if (commande.statut === 'confirmée') {
-        const { data: lignes } = await supabase
-          .from('ligne_commande')
-          .select('id_produit, quantite')
-          .eq('id_commande', commandeId);
-
-        for (const ligne of lignes || []) {
-          await supabase.rpc('incrementer_stock', {
-            p_produit_id: ligne.id_produit,
-            p_quantite: ligne.quantite,
-          });
-        }
-      }
+    
+      // Pas de remise en stock : le stock n'a pas été diminué avant le paiement,
+      // et une commande payée ne peut pas être annulée depuis cet écran.
 
       const { data: userData } = await supabase.auth.getUser();
       const proId = userData?.user?.id || null;
@@ -352,16 +366,16 @@ const formatDate = formatDateHeure
     );
   }
 
-  const statutInfo = STATUTS[commande.statut] || STATUTS.en_attente;
+  
+  const statutInfo = commande.paye 
+    ? { label: 'Payée', color: '#10B981', bgColor: '#D1FAE5', icon: 'checkmark-done-circle-outline' }
+    : (STATUTS[commande.statut] || STATUTS.en_attente);
   const lignes = commande.ligne_commande || [];
   const client = commande.utilisateurs || {};
 
-  // Statut suivant (null pour les catégories à durée)
-  const prochainStatut = besoinDuree
-    ? null
-    : STATUTS[commande.statut]?.suivant || null;
-
-  // Annulation : seulement si non payée
+ 
+   const prochainStatut = STATUTS[commande.statut]?.suivant || null;
+ 
   const peutAnnuler =
     STATUTS_ANNULABLES.includes(commande.statut) && !commande.paye;
 
@@ -378,7 +392,7 @@ const formatDate = formatDateHeure
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Référence + Statut */}
+       
         <View style={styles.referenceContainer}>
           <Text style={styles.reference}>#{commande.reference}</Text>
           <View style={[styles.statutBadge, { backgroundColor: statutInfo.bgColor }]}>
@@ -389,7 +403,7 @@ const formatDate = formatDateHeure
           </View>
         </View>
 
-        {/* Raison d'annulation */}
+        
         {commande.statut === 'annulée' && commande.raison_annulation && (
           <View style={[styles.card, styles.cardAnnulation]}>
             <Text style={styles.cardTitle}>Raison de l'annulation</Text>
@@ -397,7 +411,7 @@ const formatDate = formatDateHeure
           </View>
         )}
 
-        {/* Client */}
+       
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Client</Text>
           <View style={styles.infoRow}>
@@ -414,7 +428,7 @@ const formatDate = formatDateHeure
           </View>
         </View>
 
-        {/* Produits / Chambres */}
+     
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
             {mots.produitPluriel.charAt(0).toUpperCase() + mots.produitPluriel.slice(1)}
@@ -446,7 +460,7 @@ const formatDate = formatDateHeure
           </View>
         </View>
 
-        {/* Contact / Livraison */}
+       
         <View style={styles.card}>
           <Text style={styles.cardTitle}>
             {besoinAdresse
@@ -478,7 +492,7 @@ const formatDate = formatDateHeure
           )}
         </View>
 
-        {/* Dates du séjour (uniquement pour les catégories à durée) */}
+      
         {besoinDuree && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Dates du {mots.livraison}</Text>
@@ -497,7 +511,7 @@ const formatDate = formatDateHeure
           </View>
         )}
 
-        {/* Date de la commande (uniquement pour les commandes sans durée) */}
+       
         {!besoinDuree && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
@@ -509,7 +523,7 @@ const formatDate = formatDateHeure
           </View>
         )}
 
-        {/* Paiement (uniquement pour les catégories à durée) */}
+    
         {besoinDuree && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Paiement</Text>
@@ -563,7 +577,31 @@ const formatDate = formatDateHeure
           </View>
         )}
 
-        {/* ACTIONS */}
+ 
+        {/* ===== AJOUT : délai de paiement et bouton Prolonger ===== */}
+        {commande.statut === 'confirmée' && !commande.paye && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Délai de paiement</Text>
+            <View style={styles.infoRow}>
+              <Ionicons name="time-outline" size={18} color="#F59E0B" />
+              <Text style={[styles.infoText, styles.infoTextWarning]}>
+                {commande.date_limite_paiement
+                  ? `À payer avant le ${new Date(commande.date_limite_paiement).toLocaleDateString('fr-FR')} à ${new Date(commande.date_limite_paiement).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+                  : 'En attente de paiement du client'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.prolongerButton}
+              onPress={prolongerDelai}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add-circle-outline" size={18} color="#2563EB" />
+              <Text style={styles.prolongerButtonText}>Prolonger de 24 h</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {/* ===== FIN AJOUT ===== */}
+
         {updating ? (
           <View style={styles.actionsContainer}>
             <ActivityIndicator size="large" color="#2563EB" />
@@ -573,7 +611,7 @@ const formatDate = formatDateHeure
           <View style={styles.actionsContainer}>
             <Text style={styles.actionsTitle}>Actions</Text>
             <View style={styles.buttonsRow}>
-              {prochainStatut && (
+               {prochainStatut && (
                 <TouchableOpacity
                   style={[
                     styles.actionButton,
@@ -613,7 +651,7 @@ const formatDate = formatDateHeure
         )}
       </ScrollView>
 
-      {/* MODALE ANNULATION */}
+     
       <Modal
         visible={modalVisible}
         transparent
@@ -694,9 +732,7 @@ const formatDate = formatDateHeure
   );
 }
 
-// ============================================================
-// STYLES
-// ============================================================
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8F9FA' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -828,6 +864,19 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   annulerButtonText: { color: '#fff', fontWeight: '600', fontSize: 14 },
+  prolongerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
+  },
+  prolongerButtonText: { color: '#2563EB', fontWeight: '700', fontSize: 14 },
 
   // Modale
   modalOverlay: {

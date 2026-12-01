@@ -15,13 +15,12 @@ import { useAuth } from '../../../context/AuthContext';
 import { supabase } from '../../../lib/supabase';
 import { getConfigCategorie } from '../../../Config/categorieConfig';
 
-// Ordre d'affichage des filtres
+
 const FILTRES_ORDER = [
   'toutes',
   'en_attente',
   'confirmée',
-  'expédiée',
-  'livrée',
+   'payee',
   'annulée',
 ];
 
@@ -37,7 +36,7 @@ export default function ProOrderScreen({ navigation }) {
   const config = getConfigCategorie(categorieEntreprise);
   const mots = config.vocabulaire;
 
-  // ---------- Statuts ----------
+ 
   const STATUTS = {
     en_attente: {
       label: 'En attente',
@@ -51,14 +50,8 @@ export default function ProOrderScreen({ navigation }) {
       bgColor: '#DBEAFE',
       icon: 'checkmark-circle-outline',
     },
-    expédiée: {
-      label: 'Expédiée',
-      color: '#8B5CF6',
-      bgColor: '#EDE9FE',
-      icon: 'rocket-outline',
-    },
-    livrée: {
-      label: 'Livrée',
+       payee: {
+      label: 'Payée',
       color: '#10B981',
       bgColor: '#D1FAE5',
       icon: 'checkmark-done-circle-outline',
@@ -68,7 +61,7 @@ export default function ProOrderScreen({ navigation }) {
       color: '#EF4444',
       bgColor: '#FEE2E2',
       icon: 'close-circle-outline',
-    },
+    }
   };
 
   // ---------- Chargement entreprise ----------
@@ -91,8 +84,7 @@ export default function ProOrderScreen({ navigation }) {
     }
   };
 
-  // ---------- Chargement commandes ----------
-  // `silent = true` : pas de spinner plein écran (utilisé pour le refresh focus)
+ 
   const loadCommande = async (silent = false) => {
     if (!user) {
       setLoading(false);
@@ -116,6 +108,7 @@ export default function ProOrderScreen({ navigation }) {
           id_commande,
           reference,
           statut,
+          paye,
           prix_total,
           date_commande,
           adresse_livraison,
@@ -149,23 +142,27 @@ export default function ProOrderScreen({ navigation }) {
     }
   };
 
-  // Rafraîchit quand l'écran reprend le focus (ex : retour depuis ProOrderDetail)
+  
   useFocusEffect(
     useCallback(() => {
-      // silent = true uniquement si on a déjà des données (évite le flash de spinner)
+    
       loadCommande(commande.length > 0);
     }, [user?.id])
   );
 
-  // Pull-to-refresh manuel
+
   const onRefresh = () => {
     setRefreshing(true);
     loadCommande(true);
   };
 
-  // ---------- Rendu statut ----------
-  const renderStatut = (statut) => {
-    const cfg = STATUTS[statut] || STATUTS.en_attente;
+
+   const renderStatut = (statut, paye) => {
+  
+    const cfg = paye 
+      ? { label: 'Payée', color: '#10B981', bgColor: '#D1FAE5', icon: 'checkmark-done-circle-outline' }
+      : (STATUTS[statut] || STATUTS.en_attente);
+
     return (
       <View style={[styles.statutBadge, { backgroundColor: cfg.bgColor }]}>
         <Ionicons name={cfg.icon} size={14} color={cfg.color} />
@@ -174,22 +171,26 @@ export default function ProOrderScreen({ navigation }) {
     );
   };
 
-  // ---------- Compteurs par statut ----------
-  const compteurs = commande.reduce(
+   const compteurs = commande.reduce(
     (acc, c) => {
       acc.toutes = (acc.toutes || 0) + 1;
-      acc[c.statut] = (acc[c.statut] || 0) + 1;
+      if (c.paye) {
+        acc.payee = (acc.payee || 0) + 1;
+      } else {
+        acc[c.statut] = (acc[c.statut] || 0) + 1;
+      }
       return acc;
     },
     { toutes: 0 }
   );
 
-  const commandesFiltrees =
-    filtreActif === 'toutes'
-      ? commande
-      : commande.filter((c) => c.statut === filtreActif);
+   const commandesFiltrees = commande.filter((c) => {
+    if (filtreActif === 'toutes') return true;
+    if (filtreActif === 'payee') return c.paye === true;
+    if (filtreActif === 'confirmée') return c.statut === 'confirmée' && !c.paye;
+    return c.statut === filtreActif;
+  });
 
-  // ---------- Rendu d'une carte ----------
   const renderItem = ({ item }) => {
     const totalItems =
       item.ligne_commande?.reduce((sum, l) => sum + l.quantite, 0) || 0;
@@ -212,7 +213,7 @@ export default function ProOrderScreen({ navigation }) {
       >
         <View style={styles.cardHeader}>
           <Text style={styles.reference}>#{item.reference}</Text>
-          {renderStatut(item.statut)}
+          {renderStatut(item.statut, item.paye)}
         </View>
 
         <View style={styles.cardBody}>
@@ -222,7 +223,7 @@ export default function ProOrderScreen({ navigation }) {
               {totalItems} {totalItems > 1 ? mots.produitPluriel : mots.produit}
             </Text>
             <Text style={styles.totalPrice}>
-              {item.prix_total?.toLocaleString('fr-FR') || 0} Ar
+             {item.prix_total?.toLocaleString('fr-FR') || 0} Ar
             </Text>
           </View>
         </View>
@@ -235,7 +236,6 @@ export default function ProOrderScreen({ navigation }) {
     );
   };
 
-  // ---------- Écrans intermédiaires ----------
   if (loading && !refreshing) {
     return (
       <SafeAreaView style={styles.center}>
@@ -295,7 +295,6 @@ export default function ProOrderScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Filtres par statut */}
       <View style={styles.filtresWrapper}>
         <ScrollView
           horizontal
@@ -309,7 +308,7 @@ export default function ProOrderScreen({ navigation }) {
             const count = compteurs[key] || 0;
             const selected = filtreActif === key;
 
-            // On cache les puces des statuts à 0 (sauf "toutes" et "en_attente")
+          
             if (!isToutes && count === 0 && key !== 'en_attente') return null;
 
             return (
@@ -360,7 +359,7 @@ export default function ProOrderScreen({ navigation }) {
         </ScrollView>
       </View>
 
-      {/* Liste filtrée */}
+     
       {commandesFiltrees.length === 0 ? (
         <View style={styles.emptyContainer}>
           <Ionicons name="receipt-outline" size={60} color="#D1D5DB" />

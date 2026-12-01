@@ -1,7 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import * as Crypto from 'expo-crypto';
 
-// Ouvrir la base de données (synchrone)
 const db = SQLite.openDatabaseSync('bonplan.db');
 
 const hashPassword = async (password) => {
@@ -124,8 +123,7 @@ export const initDatabase = async () => {
      );
     `);
 
-    //await db.execAsync('DROP TABLE IF EXISTS utilisateurs');
-    // 3. Admin par défaut
+   
 const adminExists = await db.getAllAsync('SELECT * FROM utilisateurs WHERE role = "admin"');
    if (adminExists.length === 0) {
       const hashedPassword = await hashPassword('admin123');

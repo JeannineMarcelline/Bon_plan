@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Modal,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -31,6 +32,19 @@ import {
 import { partagerNatif, messageBonPlan } from '../lib/shareHelper';
 
 
+const PRIX_MIN_VIDE = {};
+
+// Initialisation du cache faite UNE seule fois, et attendue avant toute lecture
+let initPromise = null;
+function assurerInit() {
+  if (!initPromise) {
+    initPromise = Promise.resolve()
+      .then(() => initOfflineCache())
+      .catch((e) => console.error('Erreur init cache:', e));
+  }
+  return initPromise;
+}
+
 function calcReduction(prixNormal, prixPromo) {
   if(!prixNormal || !prixPromo) return 0;
   return Math.round((1 - prixPromo / prixNormal) * 100);
@@ -40,7 +54,7 @@ function calcReduction(prixNormal, prixPromo) {
 function calculerDistance(lat1, lon1, lat2, lon2) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return null;
 
-  const R = 6371; // Rayon de la Terre en km
+  const R = 6371; 
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
 
@@ -52,7 +66,7 @@ function calculerDistance(lat1, lon1, lat2, lon2) {
       Math.sin(dLon / 2);
 
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return R * c; // Distance en km
+  return R * c; 
 }
 
 
@@ -65,9 +79,9 @@ function formatDistance(km) {
 
 const PromoCard = memo(function PromoCard({promo, onPress}) {
 const reduction = calcReduction(promo.prix_produit, promo.prix_promo);
-const joursRestants = Math.ceil(
-  (new Date(promo.date_fin_promo) - new Date()) / (1000 * 60 * 60 * 24)
-);
+
+
+
 
 return(
 <TouchableOpacity
@@ -92,7 +106,6 @@ activeOpacity={0.85}
         </View>
       </View>
 
-      {/* Nom produit */}
       <Text style={styles.promoNom} numberOfLines={1}>
         {promo.nom_produit}
       </Text>
@@ -109,14 +122,6 @@ activeOpacity={0.85}
           {Number(promo.prix_promo).toLocaleString('fr-FR')} Ar
         </Text>
       </View>
-   {joursRestants > 0 && (
-        <Text style={styles.promoJours}>
-          {joursRestants === 1
-            ? 'Dernier jour'
-            : `Encore ${joursRestants} jours`}
-        </Text>
-   )}
-
     <TouchableOpacity
         style={styles.promoShareBtn}
         onPress={() => partagerNatif(messageBonPlan(promo), 'Partager ce bon plan')}
@@ -129,7 +134,6 @@ activeOpacity={0.85}
 );
 });
 
-// ⭐ CARTE PROMO — PLEINE LARGEUR (1 seule promo)
 const PromoCardFull = memo(function PromoCardFull({ promo, onPress }) {
   const reduction = calcReduction(promo.prix_produit, promo.prix_promo);
   const joursRestants = Math.ceil(
@@ -142,7 +146,7 @@ const PromoCardFull = memo(function PromoCardFull({ promo, onPress }) {
       onPress={onPress}
       activeOpacity={0.85}
     >
-      {/* Image à gauche */}
+     
       <View style={styles.promoFullImgWrap}>
         {promo.photos_produit?.[0] ? (
           <Image
@@ -177,16 +181,17 @@ const PromoCardFull = memo(function PromoCardFull({ promo, onPress }) {
             {Number(promo.prix_promo).toLocaleString('fr-FR')} Ar
           </Text>
         </View>
-        {joursRestants > 0 && (
-          <View style={styles.promoJoursWrap}>
-            <Ionicons name="time-outline" size={11} marginTop='8' color="#EF4444" />
-            <Text style={styles.promoJours}>
-              {joursRestants === 1
-                ? 'Dernier jour'
-                : `Encore ${joursRestants} jours`}
-            </Text>
-          </View>
-        )}
+       {new Date(promo.date_fin_promo) > new Date() && (
+  <Text style={styles.promoJours}>
+    Se termine le {new Date(promo.date_fin_promo).toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+    })} à {new Date(promo.date_fin_promo).toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}
+  </Text>
+)}
 
         {/* ⭐ Bouton partage */}
         <TouchableOpacity
@@ -216,13 +221,19 @@ const [filtersVisible, setFiltersVisible] = useState(false);
 const [selectedVille, setSelectedVille] = useState('');
 const [minNote, setMinNote] = useState(0);
 const [maxPrix, setMaxPrix] = useState(null);
-const [villesList, setViillesList] = useState([]);
+const villesList = useMemo(
+  () => [...new Set(entreprises.map((e) => e.ville).filter(Boolean))].sort(),
+  [entreprises]
+);
 const [promos, setPromos] = useState([]);
 const [autourDeMoi, setAutourDeMoi] = useState(false);
 const [positionClient, setPositionClient] = useState(null);
 const [loadingPosition, setLoadingPosition] = useState(false);
-const [entreprisesEnPromo, setEntreprisesEnPromo] = useState([]);
-const [prixMinParEntreprise, setPrixMinParEntreprise] = useState({});
+const entreprisesEnPromo = useMemo(
+  () => promos.map((p) => p.entreprises?.id || p.id_entreprise).filter(Boolean),
+  [promos]
+);
+const prixMinParEntreprise = PRIX_MIN_VIDE;
 const [refreshing, setRefreshing] = useState(false);
 
 
@@ -235,7 +246,7 @@ const nbFiltresActifs = [
 
 
 
-const filteredEntreprises = entreprises
+const filteredEntreprises = useMemo(() => entreprises
   .filter((item) => {
     const nom = item.nom || '';
     const ville = item.ville || '';
@@ -260,14 +271,18 @@ const matchProduit =
     return searchWords.some((word) => nomP.includes(word) || descP.includes(word));
   });
 
-const matchText = matchEntreprise || matchProduit;
-
+     const matchText = matchEntreprise || matchProduit;
 
     const matchVille = selectedVille ? item.ville === selectedVille : true;
     const matchCategory = selectedCategory ? categorie === selectedCategory : true;
-    const matchNote = minNote > 0 ? (item.note_moyenne || 0) >= minNote : true;
     const matchPromo = filtrePromo ? entreprisesEnPromo.includes(item.id) : true;
 
+
+
+
+
+    
+    const matchNote = minNote > 0 ? (item.note_moyenne || 0) >= minNote : true;
     const prixMinEntreprise = prixMinParEntreprise[item.id];
     const matchPrixFiltre = maxPrix
       ? prixMinEntreprise != null && prixMinEntreprise <= maxPrix
@@ -303,19 +318,37 @@ const matchText = matchEntreprise || matchProduit;
       return a.distance - b.distance;
     }
     return 0; 
-  });
+  }), [
+    entreprises,
+    searchText,
+    selectedVille,
+    selectedCategory,
+    filtrePromo,
+    entreprisesEnPromo,
+    minNote,
+    maxPrix,
+    autourDeMoi,
+    positionClient,
+  ]);
 
+
+const aDonneesRef = useRef(false);
+const derniereMajRef = useRef(0);
 
 const loadPromos = useCallback(async () => {
   try {
-    const netState = await NetInfo.fetch();
+    await assurerInit();
 
-    
-    if (!netState.isConnected) {
-      const cached = await getCache('promos');
-      if (cached) setPromos(cached);
-      return;
-    }
+    // Cache d'abord (promos encore valides uniquement)
+    try {
+      const cachedP = await getCache('promos');
+      if (cachedP && cachedP.length) {
+        const valides = cachedP.filter(
+          (p) => new Date(p.date_fin_promo) > new Date()
+        );
+        if (valides.length) setPromos(valides);
+      }
+    } catch (e) {}
 
     const maintenant = new Date().toISOString();
 
@@ -333,12 +366,12 @@ const loadPromos = useCallback(async () => {
         id_entreprise,
         entreprises!inner (
           id,
-         nom,
-        logo,
-       adresse,
-     telephone,
-    statutvalidation,
-    villes ( nom )
+          nom,
+          logo,
+          adresse,
+          telephone,
+          statutvalidation,
+          villes ( nom )
         )
       `)
       .not('prix_promo', 'is', null)
@@ -351,42 +384,30 @@ const loadPromos = useCallback(async () => {
       .order('date_fin_promo', { ascending: true })
       .limit(10);
 
-  if (error) throw error;
+    if (error) throw error;
 
-const promosNormalisees = (data || []).map((p) => ({
-  ...p,
-  entreprises: p.entreprises
-    ? {
-        ...p.entreprises,
-        ville: p.entreprises.villes?.nom || '',
-      }
-    : null,
-}));
+    const promosNormalisees = (data || []).map((p) => ({
+      ...p,
+      entreprises: p.entreprises
+        ? { ...p.entreprises, ville: p.entreprises.villes?.nom || '' }
+        : null,
+    }));
 
-setPromos(promosNormalisees);
-await setCache('promos', promosNormalisees);
+    setPromos(promosNormalisees);
+    Promise.resolve(setCache('promos', promosNormalisees)).catch(() => {});
   } catch (error) {
     console.error('Erreur chargement promos:', error);
-    // Fallback cache
-    const cached = await getCache('promos');
-    if (cached) {
-      setPromos(cached);
-    } else {
-      setPromos([]);
-    }
   }
 }, []);
 
-const loadCategories = async () => {
+const loadCategories = useCallback(async () => {
   try {
-    const netState = await NetInfo.fetch();
+    await assurerInit();
 
-    if(!netState.isConnected){
-    const cached = await getCache('categories');
-
-    if(cached) setCategoriesList(cached);
-     return;
-    }
+    try {
+      const cached = await getCache('categories');
+      if (cached && cached.length) setCategoriesList(cached);
+    } catch (e) {}
 
     const { data, error } = await supabase
       .from('categories')
@@ -395,40 +416,33 @@ const loadCategories = async () => {
 
     if (error) throw error;
     setCategoriesList(data || []);
+    Promise.resolve(setCache('categories', data || [])).catch(() => {});
   } catch (error) {
     console.error('Erreur chargement catégories:', error);
-    const cached = await getCache('categories');
-    if(cached) setCategoriesList(cached);
   }
-}; 
+}, []);
 
 useEffect(() => {
-  initOfflineCache();
-}, [])
+  assurerInit();
+}, []);
 
-
-useFocusEffect(
-  React.useCallback(() => {
-    loadEntreprises();
-    loadVilles();
-    loadCategories(); 
-    loadPromos();
-  }, [])
-);
- 
-
- const loadEntreprises = async () => {
+const loadEntreprises = useCallback(async () => {
   try {
+    await assurerInit();
 
-    const netState = await NetInfo.fetch();
-
-    if(!netState.isConnected) {
-      const cached = await getCacheEntreprises();
-      setEntreprises(cached);
-      setLoading(false);
-      return;
+    // 1) Cache d'abord : la liste s'affiche immédiatement
+    if (!aDonneesRef.current) {
+      try {
+        const cached = await getCacheEntreprises();
+        if (cached && cached.length) {
+          setEntreprises(cached);
+          setLoading(false);
+          aDonneesRef.current = true;
+        }
+      } catch (e) {}
     }
-   
+
+    // 2) UNE seule requête allégée (avant : 2 requêtes dont une sur TOUS les produits)
     const { data, error } = await supabase
       .from('entreprises')
       .select(`
@@ -436,31 +450,13 @@ useFocusEffect(
         villes ( nom ),
         categories ( nom ),
         avis ( note ),
-        produits (nom_produit, description_pro)
+        produits ( nom_produit )
       `)
       .eq('statutvalidation', 'valide')
       .order('id', { ascending: false });
 
     if (error) throw error;
 
-   const { data: prixData, error: prixError } = await supabase
-      .from('produits')
-      .select('id_entreprise, prix_produit')
-      .eq('actif', true);
-
-    if (prixError) console.error('Erreur prix min:', prixError);
-
-    const prixMap = {};
-    (prixData || []).forEach((p) => {
-      const id = p.id_entreprise;
-      const prix = Number(p.prix_produit);
-      if (!prixMap[id] || prix < prixMap[id]) {
-        prixMap[id] = prix;
-      }
-    });
-    setPrixMinParEntreprise(prixMap); 
-
- 
     const entreprisesAvecStats = (data || []).map((e) => {
       const notes = e.avis || [];
       const note_moyenne =
@@ -470,81 +466,47 @@ useFocusEffect(
 
       return {
         ...e,
-       
         ville: e.villes?.nom || '',
         categorie: e.categories?.nom || '',
         note_moyenne,
         nb_avis: notes.length,
-        produits: e.produits ||  [],
+        produits: e.produits || [],
       };
     });
 
     setEntreprises(entreprisesAvecStats);
-    await setCacheEntreprises(entreprisesAvecStats);
+    aDonneesRef.current = true;
+    Promise.resolve(setCacheEntreprises(entreprisesAvecStats)).catch(() => {});
   } catch (error) {
     console.error('Erreur chargement entreprises:', error);
-    const cached = await getCacheEntreprises();
-    setEntreprises(cached);
   } finally {
     setLoading(false);
   }
-};
+}, []);
 
+// UN SEUL useFocusEffect (avant : deux, qui doublaient toutes les requêtes)
+// et pas de rechargement si les données ont moins de 60 secondes
+useFocusEffect(
+  useCallback(() => {
+    const maintenant = Date.now();
+    if (maintenant - derniereMajRef.current < 60000) return;
+    derniereMajRef.current = maintenant;
 
-  const loadVilles = async() => {
-  try{
-    const netState = await NetInfo.fetch();
-
-    if(!netState.isConnected){
-      const cached = await getCache('villes');
-      if(cached) setViillesList(cached);
-      return;
-    }
-
-
-    const { data, error } = await supabase
-      .from('entreprises')
-      .select('villes ( nom )')
-      .eq('statutvalidation', 'valide');
-
-    if (error) throw error;
-
-    const toutesLesVilles = (data || [])
-      .map((item) => item.villes?.nom)
-      .filter(Boolean); 
-    const villesUniques = [...new Set(toutesLesVilles)].sort();
-
-    setViillesList(villesUniques);
-    await setCache('villes', villesUniques);
-  }catch(error){
-     console.error("Erreur de chargement de ville: ", error);
-     const cached = await getCache('villes');
-     if(cached) setViillesList(cached);
-  }
-  } 
-
-  useFocusEffect(
-    React.useCallback(() => {
-      loadEntreprises();
-      loadVilles();
-      loadPromos();
-    }, [])
-  );
-
+    loadEntreprises();
+    loadCategories();
+    loadPromos();
+  }, [loadEntreprises, loadCategories, loadPromos])
+);
 
 const onRefresh = useCallback(async () => {
   setRefreshing(true);
   try {
-    await Promise.all([
-      loadEntreprises(),
-      loadVilles(),
-      loadCategories(),
-      loadPromos(),
-    ]);
+    derniereMajRef.current = Date.now();
+    await Promise.all([loadEntreprises(), loadCategories(), loadPromos()]);
   } finally {
     setRefreshing(false);
   }
-}, []);
+}, [loadEntreprises, loadCategories, loadPromos]);
 
   const toggleAutourDeMoi = useCallback(async () => {
     if (autourDeMoi) {
@@ -591,6 +553,17 @@ const onRefresh = useCallback(async () => {
     setMaxPrix(null);
     setSearchText('');
   }
+
+  const listeVide = loading ? (
+    <View style={styles.empty}>
+      <ActivityIndicator size="large" color="#2563EB" />
+    </View>
+  ) : (
+    <View style={styles.empty}>
+      <Ionicons name="search-outline" size={50} color="#ccc" />
+      <Text style={styles.emptyText}>Aucune entreprise correspond à votre recherche</Text>
+    </View>
+  );
 
   return (
     <SafeAreaView style={styles.container}>
@@ -658,7 +631,7 @@ const onRefresh = useCallback(async () => {
               </Text>
             </View>
           </TouchableOpacity>
-                   {/* ⭐ Bouton "Autour de moi" */}
+                
           <TouchableOpacity
             style={[
               styles.categoryButton,
@@ -708,7 +681,7 @@ const onRefresh = useCallback(async () => {
         </ScrollView>
            </View>
 
-      {/* ⭐ Bandeau filtres actifs */}
+  
       {nbFiltresActifs > 0 && (
         <View style={styles.activeFiltersBar}>
           <Text style={styles.activeFiltersLabel}>Filtres :</Text>
@@ -771,6 +744,10 @@ const onRefresh = useCallback(async () => {
       <FlatList
         data={filteredEntreprises}
         keyExtractor={(item) => item.id.toString()}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        removeClippedSubviews
         renderItem={({ item }) => (
           <TouchableOpacity
             style={styles.card}
@@ -820,12 +797,7 @@ const onRefresh = useCallback(async () => {
             </View> 
           </TouchableOpacity>
         )}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons name="search-outline" size={50} color="#ccc" />
-            <Text style={styles.emptyText}>Aucune entreprise correspond à votre recherche</Text>
-          </View>
-        }
+        ListEmptyComponent={listeVide}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -966,7 +938,7 @@ const onRefresh = useCallback(async () => {
               </View>
             </View>
 
-            {/* ⭐ Filtre PRIX */}
+            {/* ⭐ Filtre PRIX
             <View style={styles.filterSection}>
               <View style={styles.filterLabelRow}>
                 <Ionicons name="cash-outline" size={16} color="#1E3A5F" />
@@ -1007,7 +979,7 @@ const onRefresh = useCallback(async () => {
                   );
                 })}
               </ScrollView>
-            </View>
+            </View> */}
   
             <View style={styles.modalButtons}>
               <TouchableOpacity style={[styles.modalButton, styles.resetButton]} onPress={resetFilters}>
@@ -1715,7 +1687,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#1E3A5F',
   },
-    // ⭐ Partage bon plan
+
   promoShareBtn: {
     position: 'absolute',
     top: 38,

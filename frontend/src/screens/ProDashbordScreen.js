@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
+  Linking
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +14,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { getConfigCategorie } from '../Config/categorieConfig';
+import { setCache, getCache } from '../database/Offlinecache';
 
 export default function ProDashbordScreen({ navigation }) {
   const { user } = useAuth();
@@ -29,8 +30,109 @@ export default function ProDashbordScreen({ navigation }) {
   const [mots, setMots] = useState(getConfigCategorie(null).vocabulaire);
   const [mode, setMode] = useState('commande'); // MODIFIÉ : mode de la catégorie (commande / reservation_duree / devis)
 
-  const loadData = async () => {
+  const dejaAffiche = useRef(false);
+
+  const appliquerConfig = (entrepriseData) => {
+    const categorieNom = entrepriseData?.categories?.nom;
+    if (categorieNom !== 'Transport') {
+      const config = getConfigCategorie(categorieNom || null);
+      setMots(config.vocabulaire);
+      setMode(config.mode);
+    }
+  };
+
+  // Calcule les statistiques : toutes les requêtes partent EN PARALLÈLE
+  const calculerStats = async (entrepriseData) => {
+    const categorieNom = entrepriseData.categories?.nom;
+    const idEnt = entrepriseData.id;
+
+    if (categorieNom === 'Transport') {
+      const compterVehicules = supabase
+        .from('vehicules')
+        .select('*', { count: 'exact', head: true })
+        .eq('id_entreprise', idEnt);
+
+      const reservations = (async () => {
+        const { data: trajetsData } = await supabase
+          .from('trajets')
+          .select('id_trajet, vehicules!inner (id_entreprise)')
+          .eq('vehicules.id_entreprise', idEnt);
+
+        const idsTrajets = (trajetsData || []).map((t) => t.id_trajet);
+        if (idsTrajets.length === 0) return { total: 0, enAttente: 0 };
+
+        const { data, error } = await supabase
+          .from('reservation_transport')
+          .select('statut')
+          .in('id_trajet', idsTrajets);
+        if (error) throw error;
+
+        return {
+          total: (data || []).length,
+          enAttente: (data || []).filter((r) => r.statut === 'en_attente').length,
+        };
+      })();
+
+      const [vehRes, resa] = await Promise.all([compterVehicules, reservations]);
+
+      return {
+        vehicules: vehRes.count || 0,
+        reservations: resa.total,
+        produits: 0,
+        commandes: 0,
+        enAttente: resa.enAttente,
+      };
+    }
+
+    const config = getConfigCategorie(categorieNom || null);
+    const compter = (table, statut) => {
+      let q = supabase
+        .from(table)
+        .select('*', { count: 'exact', head: true })
+        .eq('id_entreprise', idEnt);
+      if (statut) q = q.eq('statut', statut);
+      return q;
+    };
+
+    const estDevis = config.mode === 'devis';
+    const [produitsRes, commandesRes, attenteRes] = await Promise.all([
+      compter('produits'),
+      compter(estDevis ? 'demandes_service' : 'commande'),
+      compter(estDevis ? 'demandes_service' : 'commande', estDevis ? 'nouvelle' : 'en_attente'),
+    ]);
+
+    return {
+      vehicules: 0,
+      reservations: 0,
+      produits: produitsRes.count || 0,
+      commandes: commandesRes.count || 0,
+      enAttente: attenteRes.count || 0,
+    };
+  };
+
+  const loadData = useCallback(async () => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
+    const cacheKey = `dashboard_${user.id}`;
+
     try {
+      // 1) Affichage immédiat depuis le cache (première ouverture de l'écran)
+      if (!dejaAffiche.current) {
+        try {
+          const cached = await getCache(cacheKey);
+          if (cached?.entreprise) {
+            setEntreprise(cached.entreprise);
+            if (cached.stats) setStats(cached.stats);
+            appliquerConfig(cached.entreprise);
+            setLoading(false);
+            dejaAffiche.current = true;
+          }
+        } catch (e) {}
+      }
+
+      // 2) Entreprise (1 requête) -> l'écran s'affiche tout de suite
       const { data: entrepriseData, error: entrepriseError } = await supabase
         .from('entreprises')
         .select('*, categories(nom)')
@@ -39,154 +141,35 @@ export default function ProDashbordScreen({ navigation }) {
 
       if (entrepriseError) throw entrepriseError;
 
-      if (entrepriseData) {
-        setEntreprise(entrepriseData);
-
-        const categorieNom = entrepriseData.categories?.nom;
-
-        if (categorieNom === 'Transport') {
-          // === STATS TRANSPORT ===
-
-          // 1. Nombre de véhicules
-          const { count: nbVehicules } = await supabase
-            .from('vehicules')
-            .select('*', { count: 'exact', head: true })
-            .eq('id_entreprise', entrepriseData.id);
-
-          // 2. Récupérer les trajets des véhicules de cette entreprise
-          const { data: trajetsData } = await supabase
-            .from('trajets')
-            .select('id_trajet, vehicules!inner (id_entreprise)')
-            .eq('vehicules.id_entreprise', entrepriseData.id);
-
-          const idsTrajets = (trajetsData || []).map((t) => t.id_trajet);
-
-          // 3. Compter les réservations sur ces trajets
-          let nbReservations = 0;
-          let nbEnAttente = 0;
-          if (idsTrajets.length > 0) {
-            const { data: reservationsData, error: reservationsError } =
-              await supabase
-                .from('reservation_transport')
-                .select('statut')
-                .in('id_trajet', idsTrajets);
-
-            if (reservationsError) throw reservationsError;
-
-            nbReservations = (reservationsData || []).length;
-            nbEnAttente = (reservationsData || []).filter(
-              (r) => r.statut === 'en_attente'
-            ).length;
-          }
-
-          setStats({
-            vehicules: nbVehicules || 0,
-            reservations: nbReservations,
-            produits: 0,
-            commandes: 0,
-            enAttente: nbEnAttente,
-          });
-        } else {
-          // === STATS GÉNÉRIQUES (produits / commandes) ===
-          const config = getConfigCategorie(categorieNom || null);
-          setMots(config.vocabulaire);
-          setMode(config.mode); // MODIFIÉ
-
-          const { count: nbProduits } = await supabase
-            .from('produits')
-            .select('*', { count: 'exact', head: true })
-            .eq('id_entreprise', entrepriseData.id);
-
-          const { count: nbCommandes } = await supabase
-            .from('commande')
-            .select('*', { count: 'exact', head: true })
-            .eq('id_entreprise', entrepriseData.id);
-
-          const { count: nbEnAttente } = await supabase
-            .from('commande')
-            .select('*', { count: 'exact', head: true })
-            .eq('id_entreprise', entrepriseData.id)
-            .eq('statut', 'en_attente');
-
-          // MODIFIÉ : pour les catégories "devis", on compte les demandes (table demandes_service)
-          let totalCommandes = nbCommandes || 0;
-          let totalEnAttente = nbEnAttente || 0;
-          if (config.mode === 'devis') {
-            const { count: nbDemandes } = await supabase
-              .from('demandes_service')
-              .select('*', { count: 'exact', head: true })
-              .eq('id_entreprise', entrepriseData.id);
-
-            const { count: nbNouvelles } = await supabase
-              .from('demandes_service')
-              .select('*', { count: 'exact', head: true })
-              .eq('id_entreprise', entrepriseData.id)
-              .eq('statut', 'nouvelle');
-
-            totalCommandes = nbDemandes || 0;
-            totalEnAttente = nbNouvelles || 0;
-          }
-
-          setStats({
-            vehicules: 0,
-            reservations: 0,
-            produits: nbProduits || 0,
-            commandes: totalCommandes, // MODIFIÉ
-            enAttente: totalEnAttente, // MODIFIÉ
-          });
-        }
+      if (!entrepriseData) {
+        setEntreprise(null);
+        return;
       }
+
+      setEntreprise(entrepriseData);
+      appliquerConfig(entrepriseData);
+      setLoading(false);
+      dejaAffiche.current = true;
+
+      // 3) Statistiques en parallèle (n'empêchent plus l'affichage)
+      const nouvellesStats = await calculerStats(entrepriseData);
+      setStats(nouvellesStats);
+      Promise.resolve(
+        setCache(cacheKey, { entreprise: entrepriseData, stats: nouvellesStats })
+      ).catch(() => {});
     } catch (error) {
       console.error('Erreur chargement dashboard:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [user?.id]);
 
-  const checkNewReservations = async () => {
-    try {
-      const { data: entreprises } = await supabase
-        .from('entreprises')
-        .select('id')
-        .eq('utilisateur_id', user.id);
-
-      if (!entreprises || entreprises.length === 0) return;
-
-      const idEntreprise = entreprises[0].id;
-
-      // 1. Récupérer les trajets de cette entreprise
-      const { data: trajets } = await supabase
-        .from('trajets')
-        .select('id_trajet, vehicules!inner (id_entreprise)')
-        .eq('vehicules.id_entreprise', idEntreprise);
-
-      if (!trajets || trajets.length === 0) return;
-
-      const idsTrajets = trajets.map((t) => t.id_trajet);
-
-      // 2. Compter les réservations en attente sur ces trajets
-      const { count } = await supabase
-        .from('reservation_transport')
-        .select('*', { count: 'exact', head: true })
-        .in('id_trajet', idsTrajets)
-        .eq('statut', 'en_attente');
-
-    } catch (error) {
-      console.error('Erreur check notif:', error);
-    }
-  };
-
+  // Se déclenche à chaque retour sur l'écran, UNE seule fois
+  // (avant : la dépendance sur entreprise relançait tout un 2e coup)
   useFocusEffect(
-    React.useCallback(() => {
-      const run = async () => {
-        await loadData();
-        // On vérifie les nouvelles réservations seulement si c'est une entreprise Transport
-        if (entreprise?.categories?.nom === 'Transport') {
-          checkNewReservations();
-        }
-      };
-      run();
-    }, [user?.id, entreprise?.categories?.nom])
+    useCallback(() => {
+      loadData();
+    }, [loadData])
   );
 
   if (loading) {
@@ -209,6 +192,39 @@ export default function ProDashbordScreen({ navigation }) {
         >
           <Ionicons name="add-circle-outline" size={18} color="#fff" />
           <Text style={styles.addButtonText}>Créer mon entreprise</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+
+  if (entreprise.statutvalidation === 'refuse' || entreprise.statutvalidation === 'bloque') {
+    return (
+      <SafeAreaView style={styles.center}>
+        <Ionicons name="lock-closed" size={60} color="#DC2626" />
+        <Text style={[styles.noCompanyText, { color: '#DC2626', fontWeight: 'bold', marginTop: 16 }]}>
+          Accès bloqué
+        </Text>
+        <Text style={[styles.noCompanyText, { marginTop: 8, textAlign: 'center', paddingHorizontal: 20 }]}>
+          Votre entreprise a été bloquée ou refusée par l'administrateur. Veuillez le contacter pour régulariser votre situation.
+        </Text>
+        <TouchableOpacity
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            backgroundColor: '#2563EB',
+            paddingHorizontal: 20,
+            paddingVertical: 12,
+            borderRadius: 10,
+            marginTop: 20,
+          }}
+          onPress={() => Linking.openURL('mailto:admin@bonplan.mg')} // Remplace par le vrai email
+        >
+          <Ionicons name="mail-outline" size={18} color="#fff" />
+          <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 14 }}>
+            Contacter l'administrateur
+          </Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -498,24 +514,48 @@ export default function ProDashbordScreen({ navigation }) {
                     />
                   </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={styles.menuItem}
-                    onPress={() => navigation.navigate(mode === 'devis' ? 'ProDemandes' : 'ProOrders')} // MODIFIÉ : écran des demandes pour les catégories devis
-                  >
-                    <Ionicons
-                      name="calendar-outline"
-                      size={24}
-                      color="#ffc107"
-                    />
-                    <Text style={styles.menuItemText}>
-                      Mes {mots.commandePluriel} reçues
-                    </Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={20}
-                      color="#ccc"
-                    />
-                  </TouchableOpacity>
+                                  
+                  {mode === 'commande' && (
+                    <TouchableOpacity
+                      style={styles.menuItem}
+                      onPress={() => navigation.navigate('ProOrders')}
+                    >
+                      <Ionicons
+                        name="receipt-outline"
+                        size={24}
+                        color="#ffc107"
+                      />
+                      <Text style={styles.menuItemText}>
+                        Mes {mots.commandePluriel} reçues
+                      </Text>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={20}
+                        color="#ccc"
+                      />
+                    </TouchableOpacity>
+                  )}
+               
+                {(mode === 'devis' || mode === 'rendez_vous') && (
+                    <TouchableOpacity
+                      style={styles.menuItem}
+                      onPress={() => navigation.navigate('ProReservationService')}
+                    >
+                      <Ionicons
+                        name="time-outline"
+                        size={24}
+                        color="#8B5CF6"
+                      />
+                      <Text style={styles.menuItemText}>
+                        Mes rendez-vous
+                      </Text>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={20}
+                        color="#ccc"
+                      />
+                    </TouchableOpacity>
+                  )}
 
                   {mots.commande === 'réservation' && (
                     <TouchableOpacity

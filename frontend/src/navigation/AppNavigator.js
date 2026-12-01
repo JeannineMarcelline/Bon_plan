@@ -10,6 +10,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { supabase } from '../lib/supabase';
+import NetInfo from '@react-native-community/netinfo';
 
 import HomeScreen from '../screens/HomeScreen';
 import CompanyScreen from '../screens/CompanyScreen';
@@ -48,7 +49,8 @@ import PaymentScreen from '../screens/Produits/Client/PayementScreen';
 import AddTrajetScreen from '../screens/AddTrajetScreen';
 import MesFavorisScreen from '../screens/MesFavorisScreen';
 import ProDemandesScreen from '../screens/Produits/Pro/ProDemandesScreen';
-import ClientDemandesScreen from '../screens/Produits/Client/ClientDemandesScreen'
+import ClientDemandesScreen from '../screens/Produits/Client/ClientDemandesScreen';
+import ProReservationService from '../screens/ProReservationService';
 
 
 const Stack = createStackNavigator();
@@ -85,6 +87,7 @@ function HomeStack() {
       <Stack.Screen name='indisponibilite' component={IndisponibiliteScreen}/>
        <Stack.Screen name='Payment' component={PaymentScreen}/>
        <Stack.Screen name="MesFavoris" component={MesFavorisScreen} />
+       <Stack.Screen name="ProReservationService" component={ProReservationService} />
     </Stack.Navigator>
   );
 }
@@ -120,27 +123,30 @@ function MainTabs() {
 
   const loadNotifCount = useCallback(async () => {
     if (!user) return;
-    const { count, error } = await supabase
-      .from('notifications')
-      .select('*', { count: 'exact', head: true })
-      .eq('utilisateur_id', user.id)
-      .eq('lue', false);
 
-    if (error) {
-      console.error('Erreur chargement compteur notifs:', error);
-      return;
+    try {
+      const { count, error } = await supabase
+        .from('notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('utilisateur_id', user.id)
+        .eq('lue', false);
+
+      if (error) throw error;
+
+      setNotifNonLue(count || 0);
+    } catch (error) {
+     
+      console.log('Mode hors ligne (notifs non chargées):', error.message);
     }
-    setNotifNonLue(count || 0);
   }, [user?.id]);
 
-  // Recharge toutes les 30s (filet de sécurité si l'user reste sur un écran)
+
   useEffect(() => {
     loadNotifCount();
     const interval = setInterval(loadNotifCount, 30000);
     return () => clearInterval(interval);
   }, [loadNotifCount]);
 
-  // Recharge à CHAQUE focus d'un onglet (retour sur l'app, changement d'onglet)
   useFocusEffect(
     useCallback(() => {
       loadNotifCount();
@@ -156,7 +162,6 @@ function MainTabs() {
             if (route.name === 'Accueil') iconName = focused ? 'home' : 'home-outline';
             else if (route.name === 'Profil') iconName = focused ? 'person' : 'person-outline';
             else if (route.name === 'Favoris') iconName = focused ? 'heart' : 'heart-outline';
-            // Notifications et Panier ont leurs propres tabBarIcon dans <Tab.Screen>
             if (!iconName) return null;
             return <Ionicons name={iconName} size={size} color={color} />;
           },
@@ -231,7 +236,6 @@ function MainTabs() {
           }}
         />
 
-        {/* ⭐ AdminStack caché (pas visible dans la tab bar) */}
         <Tab.Screen
           name="admin"
           component={AdminStack}

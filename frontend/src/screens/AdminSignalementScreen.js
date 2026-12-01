@@ -16,7 +16,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 
-// ⭐ Libellés des raisons (doit matcher ceux de CompanyScreen)
 const RAISONS_LABELS = {
   contenu_abusif: 'Contenu abusif / insultant',
   info_fausse: 'Information fausse',
@@ -35,9 +34,7 @@ export default function AdminSignalementScreen() {
   const [processing, setProcessing] = useState(false);
   const [filtreActif, setFiltreActif] = useState('en_attente');
 
-  // ============================================================
-  // CHARGEMENT
-  // ============================================================
+
   const loadSignalements = async () => {
     try {
            const { data: signalementsData, error: sigError } = await supabase
@@ -58,7 +55,7 @@ export default function AdminSignalementScreen() {
 
       if (sigError) throw sigError;
 
-      // 2. Pour chaque signalement, aller chercher la cible (avis ou entreprise)
+     
       const enrichis = await Promise.all(
         (signalementsData || []).map(async (sig) => {
           let cibleDetails = null;
@@ -127,11 +124,9 @@ export default function AdminSignalementScreen() {
     loadSignalements();
   };
 
-  // ============================================================
-  // ACTIONS
-  // ============================================================
+ 
 
-  // Ignorer : on marque juste le signalement comme "rejete"
+
   const ignorerSignalement = async (signalement) => {
     Alert.alert(
       'Ignorer ce signalement ?',
@@ -170,11 +165,10 @@ export default function AdminSignalementScreen() {
     );
   };
 
-  // Traiter : on supprime la cible (avis) ou on bloque (entreprise)
+
   const traiterSignalement = async (signalement) => {
     const { cible, type } = signalement;
 
-    // Cas : cible déjà supprimée
     if (cible?.supprime) {
       Alert.alert(
         'Cible introuvable',
@@ -199,22 +193,64 @@ export default function AdminSignalementScreen() {
           onPress: async () => {
             setProcessing(true);
             try {
-              // 1. Action sur la cible
-              if (type === 'avis') {
+                 if (type === 'avis') {
+               
+                try {
+                 
+                  const { data: avisData } = await supabase
+                    .from('avis')
+                    .select('id_utilisateur')
+                    .eq('id_avis', cible.id)
+                    .maybeSingle();
+
+                  if (avisData?.id_utilisateur) {
+                    await supabase.from('notifications').insert({
+                      utilisateur_id: avisData.id_utilisateur,
+                      titre: 'Avis supprimé',
+                      message: 'Votre avis a été supprimé par un administrateur car il ne respectait pas les règles de la communauté.',
+                      lue: false,
+                    });
+                  }
+                } catch (e) {
+                  console.error('Erreur notif suppression avis:', e);
+                }
+
+              
                 const { error } = await supabase
                   .from('avis')
                   .delete()
                   .eq('id_avis', cible.id);
                 if (error) throw error;
-              } else if (type === 'entreprise') {
+              }
+               else if (type === 'entreprise') {
+           
                 const { error } = await supabase
                   .from('entreprises')
-                  .update({ statutvalidation: 'refuse' })
+                  .update({ statutvalidation: 'bloque' })
                   .eq('id', cible.id);
                 if (error) throw error;
+
+    
+                try {
+                  const { data: entData } = await supabase
+                    .from('entreprises')
+                    .select('utilisateur_id, nom')
+                    .eq('id', cible.id)
+                    .maybeSingle();
+
+                  if (entData?.utilisateur_id) {
+                    await supabase.from('notifications').insert({
+                      utilisateur_id: entData.utilisateur_id,
+                      titre: 'Entreprise bloquée',
+                      message: `Votre entreprise "${entData.nom}" a été bloquée suite à un signalement. Veuillez contacter l'administrateur.`,
+                      lue: false,
+                    });
+                  }
+                } catch (e) {
+                  console.error('Erreur notif blocage:', e);
+                }
               }
 
-              // 2. Marquer le signalement comme traité
               const { error: sigError } = await supabase
                 .from('signalements')
                 .update({
@@ -268,13 +304,12 @@ export default function AdminSignalementScreen() {
     }
   };
 
-   // ⭐ Signalements filtrés selon la puce active
+
   const signalementsFiltres =
     filtreActif === 'tous'
       ? signalements
       : signalements.filter((s) => s.statut === filtreActif);
 
-  // ⭐ Compteur par statut
   const compterStatut = (statut) =>
     statut === 'tous'
       ? signalements.length
@@ -287,7 +322,7 @@ export default function AdminSignalementScreen() {
 
     return (
       <View style={styles.card}>
-        {/* En-tête : type + date */}
+       
         <View style={styles.cardHeader}>
           <View
             style={[
@@ -317,11 +352,11 @@ export default function AdminSignalementScreen() {
           </Text>
         </View>
 
-        {/* Raison */}
+   
         <Text style={styles.raisonLabel}>RAISON</Text>
         <Text style={styles.raisonText}>{raisonLabel}</Text>
 
-        {/* Commentaire du signaleur */}
+  
         {item.commentaire ? (
           <>
             <Text style={[styles.raisonLabel, { marginTop: 10 }]}>
@@ -468,7 +503,7 @@ export default function AdminSignalementScreen() {
         </View>
       </View>
 
-      {/* ⭐ BARRE DE FILTRES */}
+      {/*  BARRE DE FILTRES */}
       <View style={styles.filtresWrapper}>
         <ScrollView
           horizontal

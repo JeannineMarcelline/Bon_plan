@@ -58,21 +58,42 @@ export default function PlacesScreen() {
 
         if (trajetError) throw trajetError;
         if (trajetData) setTrajet(trajetData);
-
+       
         const { data: placesData, error: placesError } = await supabase
           .from('places')
           .select('*')
           .eq('id_vehicule', idVehicule)
           .order('numero_place');
         if (placesError) throw placesError;
-        setPlaces(placesData);
+
+      
+        const { data: reservationsData, error: resError } = await supabase
+          .from('reservation_places')
+          .select(`
+            id_place,
+            reservation_transport!inner (id_trajet)
+          `)
+          .eq('reservation_transport.id_trajet', idTrajet);
+
+        if (resError) throw resError;
+
+        const placesReserveesIds = (reservationsData || []).map(r => r.id_place);
+
+     
+        const placesAvecStatut = (placesData || []).map(place => ({
+          ...place,
+          est_reservee: placesReserveesIds.includes(place.id_place)
+        }));
+
+        setPlaces(placesAvecStatut);
+ 
       } catch (error) {
         console.error('Erreur chargement places:', error);
         Alert.alert('Erreur', 'Impossible de charger les places');
       } finally {
         setLoading(false);
       }
-    };
+    }
     loadData();
   }, [idVehicule, idTrajet]);
 
@@ -88,32 +109,6 @@ export default function PlacesScreen() {
     }
     setReserving(true);
     try {
-      const idsPlacesSelectionnees = selectedPlace.map((p) => p.id_place);
-
-      const { data: placesReservees, error: updateError } = await supabase
-        .from('places')
-        .update({ statut: 'reservee' })
-        .in('id_place', idsPlacesSelectionnees)
-        .eq('statut', 'disponible')
-        .select();
-
-      if (updateError) throw updateError;
-
-      if (placesReservees.length < selectedPlace.length) {
-        const idsRecuperees = placesReservees.map((p) => p.id_place);
-        if (idsRecuperees.length > 0) {
-          await supabase
-            .from('places')
-            .update({ statut: 'disponible' })
-            .in('id_place', idsRecuperees);
-        }
-        Alert.alert(
-          'Désolé',
-          "Une ou plusieurs places viennent d'être réservées par quelqu'un d'autre. Merci de resélectionner."
-        );
-        setReserving(false);
-        return;
-      }
 
       const totalPrix = selectedPlace.length * vehicule.prix_place;
 
@@ -141,7 +136,6 @@ export default function PlacesScreen() {
 
       if (rpError) throw rpError;
 
-      // Notifier le pro
       try {
         const { data: entrepriseData, error: entError } = await supabase
           .from('entreprises')
@@ -192,7 +186,7 @@ export default function PlacesScreen() {
     }
   };
 
-  // ⭐ MODIF : Rendu du plan (grille épurée avec sièges clairs)
+  
   const renderPlan = () => {
     const nbCoteChauffeur = vehicule?.places_cote_chauffeur || 0;
 
@@ -203,7 +197,7 @@ export default function PlacesScreen() {
 
     const rows = [];
 
-    // 1ère rangée : chauffeur + places côté chauffeur
+
     const firstRow = [];
     firstRow.push({ type: 'chauffeur', key: 'chauffeur' });
     placesCoteChauffeur.forEach((place) => {
@@ -211,7 +205,6 @@ export default function PlacesScreen() {
     });
     rows.push(firstRow);
 
-    // Rangées suivantes : 4 par 4
     for (let i = 0; i < autresPlaces.length; i += 4) {
       const group = autresPlaces.slice(i, i + 4);
       const row = group.map((place) => ({
@@ -235,7 +228,7 @@ export default function PlacesScreen() {
           }
 
           const place = item.place;
-          const isReserved = place.statut === 'reservee';
+         const isReserved = place.est_reservee;
           const isSelected = selectedPlace.some(
             (p) => p.id_place === place.id_place
           );
@@ -325,13 +318,13 @@ export default function PlacesScreen() {
           </View>
         )}
 
-        {/* ⭐ MODIF : TITRE SECTION */}
+    
         <Text style={styles.sectionTitle}>Choisissez votre place</Text>
 
-        {/* ⭐ MODIF : GRILLE ÉPURÉE */}
+      
         <View style={styles.gridContainer}>{renderPlan()}</View>
 
-        {/* ⭐ MODIF : LÉGENDE AVEC PASTILLES CERCLÉES */}
+ 
         <View style={styles.legend}>
           <View style={styles.legendItem}>
             <View style={[styles.legendDot, styles.legendDotAvailable]} />
@@ -348,7 +341,7 @@ export default function PlacesScreen() {
         </View>
       </ScrollView>
 
-      {/* ⭐ MODIF : BANDEAU BLEU FONCÉ EN BAS (apparaît seulement si sélection) */}
+    
       {selectedPlace.length > 0 && (
         <View style={styles.summaryBar}>
           <View style={styles.summaryInfo}>
@@ -379,7 +372,7 @@ export default function PlacesScreen() {
         </View>
       )}
 
-      {/* MODALE RÉCAPITULATIF */}
+
       <Modal
         animationType="slide"
         transparent={true}
@@ -530,7 +523,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // ---------- SECTION ----------
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
@@ -538,7 +530,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
-  // ---------- GRILLE ----------
+
   gridContainer: {
     backgroundColor: '#fff',
     borderRadius: 14,
@@ -599,7 +591,7 @@ const styles = StyleSheet.create({
     color: '#991B1B',
   },
 
-  // ---------- LÉGENDE ----------
+
   legend: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -637,7 +629,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // ---------- BANDEAU RÉCAP EN BAS ----------
+
   summaryBar: {
     position: 'absolute',
     left: 16,

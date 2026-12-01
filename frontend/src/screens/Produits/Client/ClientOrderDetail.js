@@ -287,12 +287,7 @@ const formatDateSimple = formatDateSimpleUtil;
                 <Text style={styles.infoText}>{commande.notes}</Text>
               </View>
             )}
-            <View style={styles.infoRow}>
-              <Ionicons name="cash-outline" size={18} color="#6B7280" />
-              <Text style={styles.infoText}>
-                {commande.mode_paiement === 'cash' ? 'Paiement à la livraison' : commande.mode_paiement}
-              </Text>
-            </View>
+            
           </View>
         )}
 

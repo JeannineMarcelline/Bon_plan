@@ -52,6 +52,8 @@ export default function AddCompanyScreen({navigation, route}){
     const [loading, setLoading] = useState(false);
     const[loadingData, setLoadingData] = useState(true);
 
+ //Geolocatisation
+
 const geocodeAddress = async (address, ville) => {
   const centre =
     ville?.latitude && ville?.longitude
@@ -60,11 +62,10 @@ const geocodeAddress = async (address, ville) => {
 
   const villeNom = ville?.nom || '';
 
-  // ⭐ 3 essais progressifs : du plus précis au plus général
   const tentatives = [
-    `${address}, ${villeNom}, Madagascar`,   // Adresse complète
-    `${address.split(',')[0]}, ${villeNom}, Madagascar`, // Juste le 1er mot (ex: "Andrainjato")
-    `${villeNom}, Madagascar`,               // Centre-ville
+    `${address}, ${villeNom}, Madagascar`,   
+    `${address.split(',')[0]}, ${villeNom}, Madagascar`, 
+    `${villeNom}, Madagascar`,              
   ];
 
   for (const query of tentatives) {
@@ -77,16 +78,15 @@ const geocodeAddress = async (address, ville) => {
           longitude: result[0].longitude,
         };
 
-        // Si pas de centre de ville connu → on fait confiance
+        
         if (!centre) return trouve;
 
-        // Si la position est cohérente avec la ville (≤ 30 km) → on garde
         if (distanceKm(centre, trouve) <= 30) {
           console.log(`Géocodage OK via "${query}" :`, trouve);
           return trouve;
         }
 
-        // Sinon on continue l'essai suivant
+
         console.log(`Position trouvée trop loin pour "${query}", on essaie la suivante`);
       }
     } catch (error) {
@@ -94,7 +94,7 @@ const geocodeAddress = async (address, ville) => {
     }
   }
 
-  // Si tous les essais échouent → centre-ville
+
   console.log('Aucun géocodage réussi, fallback centre-ville');
   return centre;
 };
@@ -461,7 +461,7 @@ return(
     </View>
 
    <View style={styles.inputContainer}>
-        {/* MODIFIÉ : libellé et exemple changés, la ville se choisit dans la liste plus bas */}
+        
         <Text style={styles.label}>Quartier / rue / repère *</Text>
         <TextInput
         style={styles.input}
@@ -498,7 +498,7 @@ return(
         />
     </View>
 
-   {/* Logo (photo) */}
+  
 <View style={styles.inputContainer}>
   <Text style={styles.label}>Logo de l'entreprise</Text>
   
@@ -564,7 +564,6 @@ return(
 <View style={styles.inputContainer}>
   <Text style={styles.label}>Catégorie *</Text>
 
-  {/* Petite mention expliquant pourquoi c'est bloqué en édition */}
   {estModification && (
     <Text style={styles.hint}>
       La catégorie ne peut plus être modifiée après la création de l'entreprise.
@@ -577,7 +576,6 @@ return(
     ) : (
       categories.map((cat) => {
         const selected = categorieId === cat.id;
-        // En mode édition, aucune catégorie n'est cliquable
         const disabled = estModification;
 
         return (

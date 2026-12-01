@@ -1,4 +1,4 @@
-// screens/ProfileScreen.js
+
 import React, { useCallback, useState } from 'react';
 import {
   View,
@@ -21,18 +21,14 @@ export default function ProfileScreen() {
   const [entreprise, setEntreprise] = useState(null);
   const [loadingEntreprise, setLoadingEntreprise] = useState(true);
 
-  // Toggles visuels (à brancher plus tard sur la vraie logique)
   const [notifActive, setNotifActive] = useState(true);
   const [darkMode, setDarkMode] = useState(false);
 
-  // Raccourcis de rôle pour lisibilité
   const isPro = user?.role === 'pro';
   const isAdmin = user?.role === 'admin';
   const isClient = !isPro && !isAdmin;
 
-  // ============================================================
-  // CHARGEMENT ENTREPRISE (pro)
-  // ============================================================
+
   const loadEntreprise = async () => {
     if (!isPro) {
       setLoadingEntreprise(false);
@@ -60,9 +56,7 @@ export default function ProfileScreen() {
     }, [])
   );
 
-  // ============================================================
-  // DÉCONNEXION
-  // ============================================================
+
   const handleLogout = () => {
     Alert.alert(
       'Déconnexion',
@@ -86,9 +80,7 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* ============================================================
-            EN-TÊTE (commun à tous les rôles)
-            ============================================================ */}
+ 
         <View style={styles.profileHeader}>
           <View style={styles.avatarWrapper}>
             <View style={styles.avatar}>
@@ -123,9 +115,7 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* ============================================================
-            SECTION "MON ESPACE" — visible pour client et pro
-            ============================================================ */}
+        
         {(isClient || isPro) && (
           <>
             <Text style={styles.sectionTitle}>Mon espace</Text>
@@ -163,7 +153,7 @@ export default function ProfileScreen() {
                 <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
               </TouchableOpacity>
 
-              {/* MODIFIÉ : menu "Mes demandes" (devis / visites / contacts) */}
+             
               <TouchableOpacity
                 style={styles.menuItem}
                 onPress={() =>
@@ -197,9 +187,7 @@ export default function ProfileScreen() {
           </>
         )}
 
-        {/* ============================================================
-            SECTION "MON ENTREPRISE" — visible uniquement pour les pros
-            ============================================================ */}
+     
         {isPro && (
           <>
             <Text style={styles.sectionTitle}>Mon entreprise</Text>
@@ -221,7 +209,7 @@ export default function ProfileScreen() {
               </View>
             ) : entreprise ? (
               <View style={styles.entrepriseCard}>
-                {/* En-tête de la carte entreprise */}
+
                 <View style={styles.entrepriseHeader}>
                   <View style={styles.entrepriseIconWrapper}>
                     <Ionicons
@@ -233,17 +221,18 @@ export default function ProfileScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.entrepriseNom}>{entreprise.nom}</Text>
                     <Text style={styles.entrepriseStatutLabel}>
-                      {entreprise.statutvalidation === 'valide'
-                        ? 'Validée'
-                        : entreprise.statutvalidation === 'refuse'
-                        ? 'Refusée'
-                        : 'En attente de validation'}
-                    </Text>
+               {entreprise.statutvalidation === 'valide'
+                ? 'Validée'
+                : entreprise.statutvalidation === 'refuse'
+                ? 'Refusée'
+                : entreprise.statutvalidation === 'bloque'
+               ? 'Bloquée'
+               : 'En attente de validation'}
+             </Text>
                   </View>
                 </View>
 
-                {/* Actions selon statut */}
-    {entreprise.statutvalidation === 'valide' && (
+   {(entreprise.statutvalidation === 'valide' || entreprise.statutvalidation === 'bloque')  && (
   <TouchableOpacity
     style={styles.entrepriseAction}
     onPress={() =>
@@ -263,7 +252,7 @@ export default function ProfileScreen() {
       />
     </View>
     <Text style={styles.entrepriseActionText}>
-      Accéder au Dashboard Pro
+      Accéder au Dashboard 
     </Text>
     <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
   </TouchableOpacity>

@@ -90,22 +90,52 @@ const handlePayer = async () => {
  try{
   await new Promise((resolve) => setTimeout(resolve, 2000));
 
-    // ⭐ Mise à jour selon le type
+  
   const table = isReservation ? 'reservation_transport' : 'commande';
   const idField = isReservation ? 'id_reservation' : 'id_commande';
 
-  const { error } = await supabase
-    .from(table)
-    .update({
-      paye: true,
-      date_paiement: new Date().toISOString(),
-      mode_paiement_reel: methodeSelectionnee.key,
-    })
-    .eq(idField, item[idField]);
+  if (isReservation) {
+    // Transport : comportement inchangé
+    const { error } = await supabase
+      .from(table)
+      .update({
+        paye: true,
+        date_paiement: new Date().toISOString(),
+        mode_paiement_reel: methodeSelectionnee.key,
+      })
+      .eq(idField, item[idField]);
 
-  if (error) throw error;
+    if (error) throw error;
+  } else {
+    // ===== AJOUT : commande -> la base vérifie le stock, le diminue et marque payée =====
+    const { error } = await supabase.rpc('payer_commande', {
+      p_id_commande: item.id_commande,
+      p_mode: methodeSelectionnee.key,
+    });
 
-  // ⭐ Notifier le pro
+    if (error) throw error;
+    // ===== FIN AJOUT =====
+  }
+
+  // Transport : la ligne de paiement est écrite ici (comportement inchangé).
+  // Commande : elle est écrite par la fonction SQL payer_commande, dans la même opération que le stock.
+  if (isReservation) {
+    const { error: paiementError } = await supabase
+      .from('paiement')
+      .insert({
+        id_commande: null,
+        id_reservation: item.id_reservation,
+        montant: item.prix_total,
+        mode_paiement: methodeSelectionnee.key,
+        statut: 'paye',
+      });
+
+    if (paiementError) {
+      console.error("Erreur enregistrement table paiement:", paiementError);
+    }
+  }
+
+
   const { data: entrepriseData } = await supabase
     .from('entreprises')
     .select('utilisateur_id, nom')
@@ -136,14 +166,32 @@ const handlePayer = async () => {
     [
       {
         text: 'OK',
-        onPress: () => navigation.goBack(),
+        onPress: () => {
+          if (isReservation) {
+            navigation.navigate('MesReservations'); // ⭐ Réservation -> Mes réservations
+          } else {
+            navigation.navigate('ClientOrders'); // ⭐ Commande -> Mes commandes
+          }
+        },
       },
     ]
   );
 
  }catch(error){
- console.error('Erreur paiment:', error);
- Alert.alert('Erreur', 'Le paiement a échoué. Réessayer.');
+ const msg = error?.message || '';
+ if (msg.includes('STOCK_INSUFFISANT')) {
+   Alert.alert(
+     'Stock épuisé',
+     "Un produit de votre commande n'est plus disponible en quantité suffisante. Vous n'avez pas été débité."
+   );
+ } else if (msg.includes('DEJA_PAYEE')) {
+   Alert.alert('Déjà payée', 'Cette commande a déjà été payée.');
+ } else if (msg.includes('COMMANDE_NON_PAYABLE')) {
+   Alert.alert('Paiement impossible', "Cette commande n'est pas (ou plus) à payer. Elle a peut-être été annulée.");
+ } else {
+   console.error('Erreur paiment:', error);
+   Alert.alert('Erreur', 'Le paiement a échoué. Réessayer.');
+ }
  } finally{
     setLoading(false);
  }
@@ -230,8 +278,7 @@ const handlePayer = async () => {
         )}
       </ScrollView>
 
-      {/* Bouton Payer */}
-            {/* Bouton Payer + Info */}
+     
       <View style={styles.footer}>
         <TouchableOpacity
           style={[styles.payerButton, loading && { opacity: 0.7 }]}

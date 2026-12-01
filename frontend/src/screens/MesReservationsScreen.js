@@ -26,9 +26,7 @@ export default function MesReservationScreen({ navigation }) {
   const [isOnline, setIsOnline] = useState(true);
   const [filtreActif, setFiltreActif] = useState('toutes');
 
-  // ============================================================
-  // OFFLINE
-  // ============================================================
+
   useEffect(() => {
     initOfflineCache();
 
@@ -39,22 +37,10 @@ export default function MesReservationScreen({ navigation }) {
     return () => unsubscribe();
   }, []);
 
-  // ============================================================
-  // CHARGEMENT DES RÉSERVATIONS (transport + hôtel/cyber/location)
-  // ============================================================
-  const loadReservation = async () => {
+ 
+    const loadReservation = async () => {
     try {
-      const netState = await NetInfo.fetch();
-
-      // Hors-ligne : on lit le cache local
-      if (!netState.isConnected) {
-        const cached = await getCacheReservations();
-        setReservations(cached);
-        setLoading(false);
-        return;
-      }
-
-      // --- 1. Charger les réservations TRANSPORT ---
+    
       const { data: transportData, error: transportError } = await supabase
         .from('reservation_transport')
         .select(`
@@ -100,7 +86,7 @@ export default function MesReservationScreen({ navigation }) {
           paye: r.paye,
           id_entreprise: r.trajets?.vehicules?.id_entreprise,
 
-          // Infos d'affichage transport
+       
           vehicule_nom: r.trajets?.vehicules?.nom,
           vehicule_photo: r.trajets?.vehicules?.photo,
           entreprise_nom: r.trajets?.vehicules?.entreprises?.nom,
@@ -160,7 +146,6 @@ export default function MesReservationScreen({ navigation }) {
           statut: c.statut,
           prix_total: c.prix_total,
 
-          // Infos d'affichage
           entreprise_nom: c.entreprises?.nom,
           entreprise_logo: c.entreprises?.logo,
           reference: c.reference,
@@ -168,18 +153,60 @@ export default function MesReservationScreen({ navigation }) {
           date_fin: c.date_fin,
           total_items: totalItems,
 
-          // Vocabulaire adapté
+          
           mots: config.vocabulaire,
         };
       });
 
-      // --- 3. Fusion + tri par date décroissante ---
-      const toutes = [...transportsFormates, ...commandesFormates].sort(
+ 
+     
+      let rdvFormates = [];
+      try {
+        const { data: rdvData, error: rdvError } = await supabase
+          .from('reservation_service')
+          .select(`
+            id_reservation,
+            date_reservation,
+            statut,
+            note_client,
+            created_at,
+            entreprises ( nom, logo, utilisateur_id )
+          `)
+          .eq('id_utilisateur', user.id)
+          .order('date_reservation', { ascending: false });
+
+        if (rdvError) throw rdvError;
+
+        rdvFormates = (rdvData || []).map((r) => ({
+          id_unique: `rdv-${r.id_reservation}`,
+          id_reservation: r.id_reservation,
+          type: 'rendez_vous',
+          categorie: 'Rendez-vous',
+          date_ref: r.created_at || r.date_reservation,
+          date_rdv: r.date_reservation,
+          statut: r.statut,
+          note_client: r.note_client,
+          entreprise_nom: r.entreprises?.nom,
+          entreprise_logo: r.entreprises?.logo,
+          id_pro: r.entreprises?.utilisateur_id,
+        }));
+      } catch (e) {
+        console.error('Erreur chargement rendez-vous (ignorée):', e);
+      }
+      
+
+      const toutes = [...transportsFormates, ...commandesFormates, ...rdvFormates].sort(
         (a, b) => new Date(b.date_ref) - new Date(a.date_ref)
       );
 
       setReservations(toutes);
-      await setCacheReservations(toutes);
+
+      
+      try {
+        await setCacheReservations(toutes.filter((r) => r.type !== 'rendez_vous'));
+      } catch (cacheError) {
+        console.error('Erreur cache hors-ligne (ignorée):', cacheError);
+      }
     } catch (error) {
       console.error('Erreur de chargement de réservations', error);
       const cached = await getCacheReservations();
@@ -195,9 +222,7 @@ export default function MesReservationScreen({ navigation }) {
     }, [])
   );
 
-  // ============================================================
-  // ANNULATION TRANSPORT (inchangé)
-  // ============================================================
+ 
   const annulerReservationTransport = async (idReservation) => {
     Alert.alert(
       'Confirmation',
@@ -223,6 +248,28 @@ export default function MesReservationScreen({ navigation }) {
 
               if (reservationError) throw reservationError;
 
+const { data: placesReservees, error: placesReserveeError } = await supabase
+  .from('reservation_places')
+  .select('id_place')
+  .eq('id_reservation', idReservation);
+
+if (placesReserveeError) throw placesReserveeError;
+
+if (placesReservees && placesReservees.length > 0) {
+  const idsPlaces = placesReservees.map((p) => p.id_place);
+  
+
+  await supabase
+    .from('place')
+    .update({ statut: 'disponible' })
+    .in('id_place', idsPlaces);
+
+  await supabase
+    .from('reservation_places')
+    .delete()
+    .eq('id_reservation', idReservation);
+}
+
               if (placesData && placesData.length > 0) {
                 for (const item of placesData) {
                   await supabase
@@ -245,8 +292,47 @@ export default function MesReservationScreen({ navigation }) {
   };
 
 
+  // ===== AJOUT : annuler un rendez-vous de service =====
+  const annulerRendezVous = (item) => {
+    Alert.alert('Confirmation', 'Voulez-vous vraiment annuler ce rendez-vous ?', [
+      { text: 'Non', style: 'cancel' },
+      {
+        text: 'Oui, annuler',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const { error } = await supabase
+              .from('reservation_service')
+              .update({ statut: 'annulee' })
+              .eq('id_reservation', item.id_reservation)
+              .eq('id_utilisateur', user.id);
+            if (error) throw error;
+
+            // Notification au pro (n'empêche pas l'annulation si elle échoue)
+            if (item.id_pro) {
+              const { error: notifError } = await supabase.from('notifications').insert({
+                utilisateur_id: item.id_pro,
+                titre: 'Rendez-vous annulé',
+                message: `Un client a annulé son rendez-vous du ${new Date(item.date_rdv).toLocaleString('fr-FR')}.`,
+                lue: false,
+              });
+              if (notifError) console.error('Notification non envoyée:', notifError);
+            }
+
+            Alert.alert('Annulation réussie', 'Votre rendez-vous a été annulé.');
+            loadReservation();
+          } catch (e) {
+            console.error('Erreur annulation RDV:', e);
+            Alert.alert('Erreur', 'Une erreur est survenue');
+          }
+        },
+      },
+    ]);
+  };
+  // ===== FIN AJOUT =====
+
   const getStatutConfig = (statut) => {
-    // On gère les deux systèmes de statuts (avec ou sans accent)
+
     const s = statut?.toLowerCase();
     if (s === 'confirmee' || s === 'confirmée') {
       return { label: 'Confirmée', color: '#16A34A', bg: '#DCFCE7', icon: 'checkmark-circle' };
@@ -260,34 +346,35 @@ export default function MesReservationScreen({ navigation }) {
     if (s === 'livree' || s === 'livrée') {
       return { label: 'Livrée', color: '#10B981', bg: '#D1FAE5', icon: 'checkmark-done-circle' };
     }
+    // ===== AJOUT : statuts des rendez-vous =====
+    if (s === 'refusee' || s === 'refusée') {
+      return { label: 'Refusée', color: '#DC2626', bg: '#FEE2E2', icon: 'close-circle' };
+    }
+    if (s === 'terminee' || s === 'terminée') {
+      return { label: 'Terminée', color: '#6B7280', bg: '#F3F4F6', icon: 'checkmark-done-circle' };
+    }
+    // ===== FIN AJOUT =====
     return { label: 'En attente', color: '#D97706', bg: '#FEF3C7', icon: 'time' };
   };
 
-  // ============================================================
-  // FILTRE
-  // ============================================================
-  // Liste des catégories distinctes présentes dans les réservations
+
+
   const categoriesDisponibles = Array.from(
     new Set(reservations.map((r) => r.categorie))
   );
 
-  // On n'affiche la barre de filtres que s'il y a au moins 2 catégories
+ 
   const afficherFiltres = categoriesDisponibles.length >= 2;
 
-  // Réservations filtrées
+
   const reservationsFiltrees =
     filtreActif === 'toutes'
       ? reservations
       : reservations.filter((r) => r.categorie === filtreActif);
 
-  // ============================================================
-  // RENDU D'UNE CARTE
-  // ============================================================
   const renderCardTransport = (item) => {
   const statutConfig = getStatutConfig(item.statut);
 
-  // La carte n'est cliquable QUE si la réservation est payée.
-  // Sinon, elle reste une View normale (pas de navigation).
   const estPaye = item.paye === true;
   const estAnnulee = item.statut === 'annulee' || item.statut === 'annulée';
   const estCliquable = estPaye && !estAnnulee;
@@ -358,7 +445,7 @@ export default function MesReservationScreen({ navigation }) {
           <Text style={styles.priceValue}>{item.prix_total} Ar</Text>
         </View>
 
-       {/* ⭐ Ouvre PaymentScreen au lieu de payer direct */}
+      
         {item.statut === 'confirmee' && !item.paye && (
           <TouchableOpacity
             style={[styles.payerButton, !isOnline && styles.payerButtonDisabled]}
@@ -507,8 +594,80 @@ export default function MesReservationScreen({ navigation }) {
     );
   };
 
-  const renderItem = ({ item }) =>
-    item.type === 'transport' ? renderCardTransport(item) : renderCardCommande(item);
+  // ===== AJOUT : carte d'un rendez-vous de service =====
+  const renderCardRendezVous = (item) => {
+    const statutConfig = getStatutConfig(item.statut);
+    const date = new Date(item.date_rdv);
+    const peutAnnuler = item.statut === 'en_attente' || item.statut === 'confirmee';
+
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          {item.entreprise_logo ? (
+            <Image source={{ uri: item.entreprise_logo }} style={styles.vehicleImage} />
+          ) : (
+            <View style={[styles.vehicleImage, styles.vehicleImagePlaceholder]}>
+              <Ionicons name="calendar-outline" size={26} color="#9CA3AF" />
+            </View>
+          )}
+          <View style={styles.headerInfo}>
+            <Text style={styles.vehiculeNom} numberOfLines={1}>
+              {item.entreprise_nom || 'Entreprise'}
+            </Text>
+            <Text style={styles.entrepriseNom}>Rendez-vous</Text>
+            <View style={[styles.statutBadge, { backgroundColor: statutConfig.bg }]}>
+              <Ionicons name={statutConfig.icon} size={12} color={statutConfig.color} />
+              <Text style={[styles.statutText, { color: statutConfig.color }]}>
+                {statutConfig.label}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.detailsSection}>
+          <View style={styles.detailRow}>
+            <Ionicons name="calendar-outline" size={16} color="#6B7280" />
+            <Text style={styles.detailText}>
+              {date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+            </Text>
+          </View>
+          <View style={styles.detailRow}>
+            <Ionicons name="time-outline" size={16} color="#6B7280" />
+            <Text style={styles.detailText}>
+              {date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+            </Text>
+          </View>
+          {!!item.note_client && (
+            <View style={styles.detailRow}>
+              <Ionicons name="chatbubble-outline" size={16} color="#6B7280" />
+              <Text style={styles.detailText} numberOfLines={2}>{item.note_client}</Text>
+            </View>
+          )}
+        </View>
+
+        {peutAnnuler && (
+          <View style={styles.cardFooter}>
+            <View />
+            <TouchableOpacity
+              style={styles.annulerButton}
+              onPress={() => annulerRendezVous(item)}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="close-circle-outline" size={14} color="#DC2626" />
+              <Text style={styles.annulerButtonText}>Annuler</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
+  };
+  // ===== FIN AJOUT =====
+
+  const renderItem = ({ item }) => {
+    if (item.type === 'transport') return renderCardTransport(item);
+    if (item.type === 'rendez_vous') return renderCardRendezVous(item);
+    return renderCardCommande(item);
+  };
 
   // ============================================================
   // ÉCRAN PRINCIPAL

@@ -49,7 +49,8 @@ const blocEntreprise = (entreprise) => {
   return msg;
 };
 
-// ⭐ Message pour une entreprise
+// Message pour une entreprise
+
 export const messageEntreprise = (entreprise, noteMoyenne = 0) => {
   let msg = '';
   msg += `BON PLAN MADAGASCAR\n`;
@@ -95,7 +96,7 @@ export const messageProduit = (produit, entreprise) => {
     msg += `\n${produit.description_pro}\n`;
   }
 
-  // ⭐ Infos entreprise
+  //  Infos entreprise
   if (entreprise) {
     msg += `\n`;
     msg += blocEntreprise(entreprise);
@@ -106,7 +107,8 @@ export const messageProduit = (produit, entreprise) => {
   return msg;
 };
 
-// ⭐ Message pour un bon plan (HomeScreen)
+//  Message pour un bon plan (HomeScreen)
+
 export const messageBonPlan = (promo) => {
 
    if (!estEnPromoActive(promo)) {
@@ -135,7 +137,7 @@ export const messageBonPlan = (promo) => {
     msg += `\nOffre valable jusqu'au ${dateFin}\n`;
   }
 
-  // ⭐ Infos entreprise (depuis promo.entreprises)
+  //  Infos entreprise (depuis promo.entreprises)
   if (promo.entreprises) {
     msg += `\n`;
     msg += blocEntreprise(promo.entreprises);

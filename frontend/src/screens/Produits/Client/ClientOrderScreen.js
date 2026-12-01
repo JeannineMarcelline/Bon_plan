@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
@@ -18,11 +19,8 @@ export default function ClientOrderScreen({ navigation }) {
   const { user } = useAuth();
   const [commandes, setCommandes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [filtre, setFiltre] = useState('toutes');
 
-  // ============================================================
-  // CHARGEMENT DES COMMANDES
-  // On exclut les réservations (celles qui ont date_debut rempli).
-  // ============================================================
   const loadCommande = async () => {
     if (!user) {
       setLoading(false);
@@ -43,7 +41,7 @@ export default function ClientOrderScreen({ navigation }) {
           )
         `)
         .eq('id_client', user.id)
-        .is('date_debut', null)   // ← EXCLUT les réservations
+        .is('date_debut', null)   
         .order('date_commande', { ascending: false });
 
       if (error) throw error;
@@ -62,9 +60,7 @@ export default function ClientOrderScreen({ navigation }) {
     }, [user?.id])
   );
 
-  // ============================================================
-  // STATUTS
-  // ============================================================
+
   const STATUTS = {
     en_attente: {
       label: 'En attente',
@@ -78,18 +74,6 @@ export default function ClientOrderScreen({ navigation }) {
       bgColor: '#DBEAFE',
       icon: 'checkmark-circle-outline',
     },
-    expédiée: {
-      label: 'Expédiée',
-      color: '#8B5CF6',
-      bgColor: '#EDE9FE',
-      icon: 'rocket-outline',
-    },
-    livrée: {
-      label: 'Livrée',
-      color: '#10B981',
-      bgColor: '#D1FAE5',
-      icon: 'checkmark-done-circle-outline',
-    },
     annulée: {
       label: 'Annulée',
       color: '#EF4444',
@@ -97,6 +81,23 @@ export default function ClientOrderScreen({ navigation }) {
       icon: 'close-circle-outline',
     },
   };
+
+  
+  const FILTRES = [
+    { key: 'toutes', label: 'Toutes' },
+    { key: 'en_attente', label: 'En attente' },
+    { key: 'confirmée', label: 'À payer' },
+    { key: 'payée', label: 'Payées' },
+    { key: 'annulée', label: 'Annulées' },
+  ];
+
+  const commandesFiltrees = commandes.filter((c) => {
+    if (filtre === 'toutes') return true;
+    if (filtre === 'payée') return !!c.paye;
+    if (filtre === 'confirmée') return c.statut === 'confirmée' && !c.paye;
+    return c.statut === filtre;
+  });
+  
 
   const renderStatut = (statut) => {
     const config = STATUTS[statut] || STATUTS.en_attente;
@@ -110,9 +111,7 @@ export default function ClientOrderScreen({ navigation }) {
     );
   };
 
-  // ============================================================
-  // RENDU D'UNE COMMANDE
-  // ============================================================
+  
   const renderItem = ({ item }) => {
     const totalItems =
       item.ligne_commande?.reduce((sum, ligne) => sum + ligne.quantite, 0) || 0;
@@ -124,13 +123,11 @@ export default function ClientOrderScreen({ navigation }) {
       year: 'numeric',
     });
 
-    // Vocabulaire adapté selon la catégorie de l'entreprise
     const nomCategorie = item.entreprises?.categories?.nom || null;
     const config = getConfigCategorie(nomCategorie);
     const mots = config.vocabulaire;
 
-    // On utilise `article`/`articlePluriel` (nouveaux mots ajoutés
-    // dans categorieConfig) au lieu de "article" en dur.
+    
     const articleLabel = mots.article || 'article';
     const articlePlurielLabel = mots.articlePluriel || 'articles';
 
@@ -168,13 +165,69 @@ export default function ClientOrderScreen({ navigation }) {
           <Text style={styles.date}>{dateFormatee}</Text>
           <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
         </View>
+          
+       
+        {item.statut === 'annulée' && !!item.raison_annulation && (
+          <View style={styles.raisonBox}>
+            <Ionicons name="information-circle-outline" size={16} color="#B91C1C" />
+            <Text style={styles.raisonText}>{item.raison_annulation}</Text>
+          </View>
+        )}
+      
+
+        {item.paye ? (
+          <View style={{ 
+            flexDirection: 'row', 
+            alignItems: 'center', 
+            gap: 6, 
+            marginTop: 10,
+            backgroundColor: '#D1FAE5',
+            paddingVertical: 8,
+            paddingHorizontal: 12,
+            borderRadius: 8,
+            alignSelf: 'flex-start'
+          }}>
+            <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+            <Text style={{ color: '#10B981', fontWeight: 'bold', fontSize: 14 }}>
+              Commande payée
+            </Text>
+          </View>
+        ) : item.statut === 'confirmée' ? (
+          <>
+            
+            {item.date_limite_paiement && (
+              <View style={styles.limiteBox}>
+                <Ionicons name="time-outline" size={16} color="#B45309" />
+                <Text style={styles.limiteText}>
+                  À payer avant le{' '}
+                  {new Date(item.date_limite_paiement).toLocaleDateString('fr-FR')} à{' '}
+                  {new Date(item.date_limite_paiement).toLocaleTimeString('fr-FR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </Text>
+              </View>
+            )}
+     
+            <TouchableOpacity
+              style={styles.payerButton}
+              onPress={() =>
+                navigation.navigate('Payment', {
+                  commande: item,
+                  type: 'commande',
+                })
+              }
+            >
+              <Ionicons name="card-outline" size={16} color="#fff" />
+              <Text style={styles.payerButtonText}>Payer maintenant</Text>
+            </TouchableOpacity>
+          </>
+        ) : null}
       </TouchableOpacity>
     );
   };
 
-  // ============================================================
-  // ÉCRANS INTERMÉDIAIRES
-  // ============================================================
+  
   if (loading) {
     return (
       <SafeAreaView style={styles.center}>
@@ -213,8 +266,33 @@ export default function ClientOrderScreen({ navigation }) {
         <Text style={styles.title}>📦 Mes commandes</Text>
       </View>
 
+     
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filtresScroll}
+        contentContainerStyle={styles.filtresContent}
+      >
+        {FILTRES.map((f) => {
+          const actif = filtre === f.key;
+          return (
+            <TouchableOpacity
+              key={f.key}
+              style={[styles.chip, actif && styles.chipActive]}
+              onPress={() => setFiltre(f.key)}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.chipText, actif && styles.chipTextActive]}>
+                {f.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+
       <FlatList
-        data={commandes}
+        data={commandesFiltrees}
         keyExtractor={(item) =>
           item.id_commande?.toString() || Math.random().toString()
         }
@@ -223,6 +301,13 @@ export default function ClientOrderScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
         onRefresh={loadCommande}
         refreshing={loading}
+        ListEmptyComponent={
+          <View style={{ alignItems: 'center', paddingTop: 40 }}>
+            <Text style={{ color: '#6B7280', fontSize: 14 }}>
+              Aucune commande dans cette catégorie.
+            </Text>
+          </View>
+        }
       />
     </SafeAreaView>
   );
@@ -295,6 +380,57 @@ const styles = StyleSheet.create({
     borderTopColor: '#F3F4F6',
   },
   date: { fontSize: 12, color: '#9CA3AF' },
+
+  // ===== AJOUT : styles du bouton Payer (ils manquaient) =====
+  filtresScroll: { flexGrow: 0, flexShrink: 0, backgroundColor: '#fff' },
+  filtresContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8, alignItems: 'center' },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#F3F4F6',
+  },
+  chipActive: { backgroundColor: '#2563EB' },
+  chipText: { fontSize: 13, fontWeight: '600', color: '#4B5563' },
+  chipTextActive: { color: '#fff' },
+  raisonBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  raisonText: { flex: 1, fontSize: 13, color: '#B91C1C', fontWeight: '500' },
+  limiteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  limiteText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B45309' },
+  payerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#2563EB',
+    borderRadius: 10,
+    paddingVertical: 12,
+    marginTop: 12,
+  },
+  payerButtonText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+
 
   emptyContainer: {
     flex: 1,

@@ -65,7 +65,7 @@ export default function ClientDemandesScreen({ navigation }) {
 
   useFocusEffect(useCallback(() => { charger(); }, [user?.id]));
 
-  // Change le statut seulement si la demande est encore dans l'état attendu
+  
   const changerStatut = async (demande, nouveauStatut, statutsAutorises, titreNotif, messageNotif) => {
     try {
       const { data, error } = await supabase
@@ -113,6 +113,17 @@ export default function ClientDemandesScreen({ navigation }) {
       },
     ]);
 
+    const refuser = (d) =>
+  Alert.alert('Refuser cette proposition ?', 'Le professionnel sera prévenu.', [
+    { text: 'Non', style: 'cancel' },
+    {
+      text: 'Refuser',
+      style: 'destructive',
+      onPress: () =>
+        changerStatut(d, 'refusee', ['repondue'], 'Proposition refusée', `${d.description.slice(0, 60)}`),
+    },
+  ]);
+
   const renderItem = ({ item }) => {
     const s = STATUTS[item.statut] || STATUTS.nouvelle;
     const date = item.date_demande
@@ -145,9 +156,9 @@ export default function ClientDemandesScreen({ navigation }) {
 
         {item.statut === 'repondue' && (
           <View style={styles.actions}>
-            <TouchableOpacity style={[styles.btn, styles.btnSecondaire]} onPress={() => annuler(item)}>
-              <Text style={styles.btnSecondaireText}>Refuser</Text>
-            </TouchableOpacity>
+           <TouchableOpacity style={[styles.btn, styles.btnSecondaire]} onPress={() => refuser(item)}>
+           <Text style={styles.btnSecondaireText}>Refuser</Text>
+              </TouchableOpacity>
             <TouchableOpacity style={[styles.btn, styles.btnPrimaire]} onPress={() => accepter(item)}>
               <Text style={styles.btnPrimaireText}>Accepter</Text>
             </TouchableOpacity>

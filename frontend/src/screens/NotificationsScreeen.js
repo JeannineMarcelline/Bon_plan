@@ -16,6 +16,7 @@ import { supabase } from '../lib/supabase';
 import NetInfo from '@react-native-community/netinfo';
 import { setCache, getCache } from '../database/Offlinecache';
 
+
 export default function NotificationsScreen({ navigation }) {
   const { user } = useAuth();
   const [notifications, setNotifications] = useState([]);

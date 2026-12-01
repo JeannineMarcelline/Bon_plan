@@ -47,7 +47,7 @@ export default function AdminCategorie() {
     loadCategorie();
   }, []);
 
-  /** Ajout de categorie */
+
   const AddCategorie = async () => {
     if (!nom.trim()) {
       Alert.alert('Erreur', 'le nom de catégorie est obligatoire');
@@ -70,7 +70,6 @@ export default function AdminCategorie() {
     }
   };
 
-  /** Modifier le catégorie */
   const EditCategorie = async () => {
     if (!nom.trim()) {
       Alert.alert('Erreur', 'le champ nom est obligatoire');
@@ -99,7 +98,7 @@ export default function AdminCategorie() {
     }
   }
 
-  /** Supprimer un categorie */
+ 
   const deleteCategorie = (id, nom) => {
     Alert.alert(
       'Confirmation',
@@ -129,7 +128,7 @@ export default function AdminCategorie() {
     );
   };
 
-  /** Modal pour ajouter */
+  
   const openAddModal = () => {
     setModalMode('add');
     setNom('');
@@ -146,7 +145,7 @@ export default function AdminCategorie() {
     setSelectedId(item.id);
   };
 
-  // MODIFIE: Rendu d'une ligne avec nouveau design
+  
   const RenderItem = ({ item }) => (
     <View style={styles.card}>
       {/* COLONNE GAUCHE - Infos */}
@@ -162,7 +161,6 @@ export default function AdminCategorie() {
         </View>
       </View>
 
-      {/* COLONNE DROITE - Actions avec couleurs */}
       <View style={styles.cardActions}>
         <TouchableOpacity
           style={[styles.actionButton, styles.actionEdit]}
@@ -188,7 +186,7 @@ export default function AdminCategorie() {
     );
   }
 
-  // MODIFIE: Header avec icône et design cohérent
+ 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
@@ -203,13 +201,12 @@ export default function AdminCategorie() {
         </View>
       </View>
 
-      {/* MODIFIE: Bouton Ajouter */}
+     
       <TouchableOpacity style={styles.addButton} onPress={openAddModal}>
         <Ionicons name="add-outline" size={20} color="#FFFFFF" />
         <Text style={styles.addButtonText}>Ajouter une catégorie</Text>
       </TouchableOpacity>
 
-      {/* Liste */}
       <FlatList
         data={categorie}
         keyExtractor={(item) => item.id.toString()}
@@ -223,7 +220,7 @@ export default function AdminCategorie() {
         }
       />
 
-      {/* Modal ajout et modification */}
+     
       <Modal
         animationType="slide"
         transparent={true}
@@ -274,14 +271,14 @@ export default function AdminCategorie() {
   );
 }
 
-// ===== STYLES - MÊME STRUCTURE QUE LES AUTRES PAGES =====
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F9FAFB',
   },
 
-  // Header
+ 
   header: {
     paddingHorizontal: 20,
     paddingVertical: 16,
@@ -312,7 +309,6 @@ const styles = StyleSheet.create({
     marginLeft: 40,
   },
 
-  // Bouton Ajouter
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -342,7 +338,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
 
-  // Card
+ 
   card: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
@@ -359,7 +355,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 
-  // COLONNE GAUCHE - Infos
   cardContent: {
     flex: 1,
   },
@@ -384,7 +379,7 @@ const styles = StyleSheet.create({
     color: '#9CA3AF',
   },
 
-  // COLONNE DROITE - Actions avec couleurs
+ 
   cardActions: {
     flexDirection: 'row',
     gap: 4,
@@ -421,7 +416,6 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
 
-  // Modal
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',

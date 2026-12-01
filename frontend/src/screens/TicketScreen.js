@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -22,32 +22,43 @@ export default function TicketScreen() {
   const [reservation, setReservation] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // ============================================================
-  // CHARGEMENT DE LA RÉSERVATION
-  // ============================================================
+ 
+  const [generating, setGenerating] = useState(false);
+  const [done, setDone] = useState(false);
+  const lockRef = useRef(false); // verrou synchrone anti double-appui
+  const timerRef = useRef(null);
+
+  
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  
   useEffect(() => {
     const loadReservation = async () => {
       try {
-      const { data, error } = await supabase
-  .from('reservation_transport')
-  .select(`
-    id_reservation,
-    date_reservation,
-    statut,
-    prix_total,
-    paye,
-    utilisateurs ( nom ),
-    trajets (
-      ville_depart,
-      ville_arrivee,
-      date_depart,
-      heure_depart,
-      vehicules ( nom, entreprises ( nom ) )
-    ),
-    reservation_places ( places (numero_place) )
-  `)
-  .eq('id_reservation', idReservation)
-  .maybeSingle();
+        const { data, error } = await supabase
+          .from('reservation_transport')
+          .select(`
+            id_reservation,
+            date_reservation,
+            statut,
+            prix_total,
+            paye,
+            utilisateurs ( nom ),
+            trajets (
+              ville_depart,
+              ville_arrivee,
+              date_depart,
+              heure_depart,
+              vehicules ( nom, entreprises ( nom ) )
+            ),
+            reservation_places ( places (numero_place) )
+          `)
+          .eq('id_reservation', idReservation)
+          .maybeSingle();
 
         if (error) throw error;
 
@@ -55,20 +66,20 @@ export default function TicketScreen() {
           const numeros = (data.reservation_places || [])
             .map((rp) => rp.places?.numero_place)
             .filter(Boolean);
-           setReservation({
-        ...data,
-        client_nom: data.utilisateurs?.nom,
-        vehicule_nom: data.trajets?.vehicules?.nom,                     
-        entreprise_nom: data.trajets?.vehicules?.entreprises?.nom,      
-        ville_depart: data.trajets?.ville_depart,
-        ville_arrivee: data.trajets?.ville_arrivee,
-        date_depart: data.trajets?.date_depart,
-        heure_depart: data.trajets?.heure_depart,
-        places: numeros.join(', '),
-});
+          setReservation({
+            ...data,
+            client_nom: data.utilisateurs?.nom,
+            vehicule_nom: data.trajets?.vehicules?.nom,
+            entreprise_nom: data.trajets?.vehicules?.entreprises?.nom,
+            ville_depart: data.trajets?.ville_depart,
+            ville_arrivee: data.trajets?.ville_arrivee,
+            date_depart: data.trajets?.date_depart,
+            heure_depart: data.trajets?.heure_depart,
+            places: numeros.join(', '),
+          });
         }
       } catch (error) {
-        console.error('Erreur de chargement de billet:', error);
+        console.log('Erreur de chargement de billet:', error?.message);
       } finally {
         setLoading(false);
       }
@@ -77,12 +88,14 @@ export default function TicketScreen() {
     loadReservation();
   }, [idReservation]);
 
-  // ============================================================
-  // GÉNÉRATION DU PDF (uniquement si payé)
-  // ============================================================
+ 
   const handleDownloadPdf = async () => {
-    // Sécurité : on ne génère un reçu que si c'est payé
+
     if (!reservation?.paye) return;
+ 
+    if (lockRef.current) return;
+    lockRef.current = true;
+    setGenerating(true);
 
     try {
       const html = `
@@ -152,18 +165,28 @@ export default function TicketScreen() {
       `;
 
       const { uri } = await Print.printToFileAsync({ html });
-      const isAvailable = await Sharing.isAvailableAsync();
-      if (isAvailable) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          UTI: 'com.adobe.pdf',
+          dialogTitle: 'Reçu de réservation',
+        });
       }
+      setDone(true); 
     } catch (error) {
-      console.error('Erreur génération PDF:', error);
+      // console.log (et non console.error) pour éviter la bannière rouge en démo
+      console.log('PDF:', error?.message);
+    } finally {
+      setGenerating(false);
+      // Le bouton reste verrouillé 4 secondes après le partage
+      timerRef.current = setTimeout(() => {
+        lockRef.current = false;
+        setDone(false);
+      }, 4000);
     }
   };
 
-  // ============================================================
-  // ÉCRANS DE CHARGEMENT / ERREUR
-  // ============================================================
+ 
   if (loading) {
     return (
       <SafeAreaView style={styles.center}>
@@ -181,9 +204,7 @@ export default function TicketScreen() {
     );
   }
 
-  // ============================================================
-  // RENDU
-  // ============================================================
+
   const estPaye = reservation.paye === true;
   const estAnnulee = reservation.statut === 'annulee';
 
@@ -200,7 +221,7 @@ export default function TicketScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.ticketCard}>
-          {/* ---------- Bandeau statut ---------- */}
+   
           {estAnnulee ? (
             <View style={[styles.statutBanner, styles.statutBannerAnnulee]}>
               <Ionicons name="close-circle" size={16} color="#DC2626" />
@@ -226,7 +247,7 @@ export default function TicketScreen() {
 
           <View style={styles.divider} />
 
-          {/* ---------- Détails ---------- */}
+      
           <View style={styles.infoRow}>
             <Ionicons name="person-outline" size={18} color="#6B7280" />
             <Text style={styles.infoText}>{reservation.client_nom}</Text>
@@ -258,7 +279,7 @@ export default function TicketScreen() {
 
           <View style={styles.divider} />
 
-          {/* ---------- Total ---------- */}
+    
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>
               {estPaye ? 'Total payé' : 'Total à payer'}
@@ -267,12 +288,12 @@ export default function TicketScreen() {
           </View>
         </View>
 
-        {/* ---------- Note informative ---------- */}
+  
         <Text style={styles.footerNote}>
           Numéro de billet : #{reservation.id_reservation}
         </Text>
 
-        {/* ---------- Bouton Payer (si pas payé et pas annulé) ---------- */}
+  
         {!estPaye && !estAnnulee && (
           <View style={styles.infoBox}>
             <Ionicons name="information-circle-outline" size={18} color="#D97706" />
@@ -283,15 +304,34 @@ export default function TicketScreen() {
           </View>
         )}
 
-        {/* ---------- Bouton Télécharger PDF (uniquement si payé) ---------- */}
+
         {estPaye && (
           <TouchableOpacity
-            style={styles.pdfButton}
+            style={[
+              styles.pdfButton,
+              (generating || done) && { opacity: 0.6 },
+              done && { borderColor: '#16A34A' },
+            ]}
             onPress={handleDownloadPdf}
+            disabled={generating || done}
             activeOpacity={0.85}
           >
-            <Ionicons name="download-outline" size={18} color="#1E3A5F" />
-            <Text style={styles.pdfButtonText}>Télécharger le reçu (PDF)</Text>
+            {generating ? (
+              <ActivityIndicator size="small" color="#1E3A5F" />
+            ) : (
+              <Ionicons
+                name={done ? 'checkmark-circle' : 'download-outline'}
+                size={18}
+                color={done ? '#16A34A' : '#1E3A5F'}
+              />
+            )}
+            <Text style={[styles.pdfButtonText, done && { color: '#16A34A' }]}>
+              {generating
+                ? 'Génération...'
+                : done
+                ? 'Reçu téléchargé'
+                : 'Télécharger le reçu (PDF)'}
+            </Text>
           </TouchableOpacity>
         )}
       </ScrollView>
@@ -299,9 +339,7 @@ export default function TicketScreen() {
   );
 }
 
-// ============================================================
-// STYLES
-// ============================================================
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F9FAFB' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
@@ -334,7 +372,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
 
-  // Bandeau statut (remplace l'ancien payeBadge unique)
+  // Bandeau statut
   statutBanner: {
     flexDirection: 'row',
     alignItems: 'center',

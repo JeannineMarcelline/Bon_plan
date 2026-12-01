@@ -10,47 +10,58 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
+  Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { supabase } from "../lib/supabase";
 
+// Crée le profil s'il n'existe pas (non bloquant)
+async function verifierProfil(authUser) {
+  try {
+    const { data: profil, error } = await supabase
+      .from("utilisateurs")
+      .select("id")
+      .eq("id", authUser.id)
+      .maybeSingle();
+
+    if (!error && !profil) {
+      await supabase.from("utilisateurs").insert({
+        id: authUser.id,
+        nom: authUser.user_metadata?.nom || "Utilisateur",
+        email: authUser.email,
+        role: authUser.user_metadata?.role || "client",
+      });
+    }
+  } catch (e) {
+    console.error("Erreur vérification profil:", e);
+  }
+}
+
 export default function LoginScreen({ navigation }) {
-  // ============================================================
-  // ÉTATS DU COMPOSANT
-  // ============================================================
+  
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  // ============================================================
-  // OUTILS DE VALIDATION
-  // ============================================================
+  const [modalForgotVisible, setModalForgotVisible] = useState(false);
+  const [emailForgot, setEmailForgot] = useState('');
+  const [loadingForgot, setLoadingForgot] = useState(false);
 
-  /**
-   * Vérifie qu'une chaîne ressemble à un email valide.
-   * Regex simple : quelque chose @ quelque chose . quelque chose (2+ lettres)
-   * → Accepte : test@test.com, a@a.mg, jean.dupont@gmail.com
-   * → Refuse  : test, test@, @test.com, test@test
-   */
+
+  
   const isValidEmail = (value) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
   };
 
-  /**
-   * Active ou désactive le bouton "Se connecter".
-   * Le bouton reste grisé tant que l'email et le mot de passe ne sont pas remplis.
-   */
+ 
   const canSubmit =
     email.trim().length > 0 && password.length > 0 && !loading;
 
-  // ============================================================
-  // CONNEXION
-  // ============================================================
+  
   const handleLogin = async () => {
-    // --- Étape 1 : validation locale AVANT d'appeler Supabase ---
-    // On évite ainsi des appels réseau inutiles pour des cas évidents.
+    
     if (!email.trim() || !password) {
       Alert.alert("Champs manquants", "Veuillez remplir tous les champs.");
       return;
@@ -64,7 +75,7 @@ export default function LoginScreen({ navigation }) {
       return;
     }
 
-    // --- Étape 2 : appel à Supabase ---
+    
     setLoading(true);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -72,23 +83,19 @@ export default function LoginScreen({ navigation }) {
         password: password,
       });
 
-      // --- Étape 3 : gestion des erreurs Supabase ---
+    
       if (error) {
-        // Supabase renvoie des messages en anglais. On les traduit
-        // en messages clairs pour l'utilisateur.
+        
         const msg = error.message || "";
 
         if (msg.includes("Invalid login credentials")) {
-          // ⚠️ Sécurité : on ne dit PAS "cet email n'existe pas" (sinon
-          // on donne une info aux attaquants sur quels comptes existent).
-          // On reste vague : "Email ou mot de passe incorrect".
+        
           Alert.alert(
             "Connexion refusée",
             "Email ou mot de passe incorrect."
           );
         } else if (msg.includes("Email not confirmed")) {
-          // Ce cas ne se produira que si tu réactives "Confirm email"
-          // dans Supabase plus tard. Le message est prêt.
+        
           Alert.alert(
             "Email non confirmé",
             "Veuillez vérifier votre boîte mail et cliquer sur le lien de confirmation."
@@ -99,47 +106,78 @@ export default function LoginScreen({ navigation }) {
             "Veuillez patienter quelques minutes avant de réessayer."
           );
         } else {
-          // Cas imprévu : on affiche le message brut (utile pour debug)
+        
           Alert.alert("Erreur", msg);
         }
         return;
       }
 
-      // --- Étape 4 : s'assurer que le profil existe dans la table utilisateurs ---
-      // Le profil est une ligne dans `utilisateurs` (nom, email, rôle…).
-      // Si l'auth a marché mais que le profil manque, on le crée.
-      const { data: profilData, error: profilError } = await supabase
-        .from("utilisateurs")
-        .select("*")
-        .eq("id", data.user.id)
-        .maybeSingle();
-
-      if (profilError && profilError.code === "PGRST116") {
-        // PGRST116 = "aucune ligne trouvée" → on crée le profil.
-        await supabase.from("utilisateurs").insert({
-          id: data.user.id,
-          nom: data.user.user_metadata?.nom || "Utilisateur",
-          email: data.user.email,
-          role: data.user.user_metadata?.role || "client",
-        });
-      }
-
-      // --- Étape 5 : message de bienvenue ---
-      const nom =
-        profilData?.nom || data.user.user_metadata?.nom || "Utilisateur";
-      Alert.alert("Connexion réussie", `Bonjour ${nom} !`);
+     
+      // Le profil est vérifié en arrière-plan : on ne fait plus attendre l'utilisateur
+      verifierProfil(data.user);
     } catch (error) {
       console.error("Erreur login:", error);
       Alert.alert("Erreur", "Une erreur inattendue est survenue.");
     } finally {
-      // Dans TOUS les cas (succès ou échec), on arrête le spinner.
+     
       setLoading(false);
     }
   };
 
-  // ============================================================
-  // RENDU
-  // ============================================================
+    const handleForgotPassword = async () => {
+    if (!emailForgot.trim()) {
+      Alert.alert('Erreur', 'Veuillez saisir votre email.');
+      return;
+    }
+
+    setLoadingForgot(true);
+    try {
+     
+      const { data: userData, error: userError } = await supabase
+        .from('utilisateurs')
+        .select('id, nom')
+        .eq('email', emailForgot.trim().toLowerCase())
+        .maybeSingle();
+
+      if (userError) throw userError;
+
+      if (!userData) {
+        Alert.alert('Information', "Si cet email existe, l'administrateur sera notifié.");
+        setModalForgotVisible(false);
+        return;
+      }
+
+      // On cherche un admin
+      const { data: adminData } = await supabase
+        .from('utilisateurs')
+        .select('id')
+        .eq('role', 'admin')
+        .limit(1)
+        .maybeSingle();
+
+      if (adminData) {
+        await supabase.from('notifications').insert({
+          utilisateur_id: adminData.id,
+          titre: 'Demande de réinitialisation de mot de passe',
+          message: `L'utilisateur ${userData.nom} (${emailForgot.trim()}) a oublié son mot de passe. Veuillez le contacter.`,
+          lue: false,
+        });
+      }
+
+      Alert.alert(
+        'Demande envoyée',
+        "Votre demande a été transmise à l'administrateur. Il vous contactera pour réinitialiser votre mot de passe."
+      );
+      setModalForgotVisible(false);
+      setEmailForgot('');
+    } catch (error) {
+      console.error('Erreur mot de passe oublié:', error);
+      Alert.alert('Erreur', "Impossible d'envoyer la demande.");
+    } finally {
+      setLoadingForgot(false);
+    }
+  };
+ 
   return (
     <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
@@ -153,7 +191,7 @@ export default function LoginScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.content}>
-            {/* ---------- EN-TÊTE ---------- */}
+            
             <View style={styles.header}>
               <Image
                 source={require("../../assets/bonPlan.jpg")}
@@ -162,9 +200,9 @@ export default function LoginScreen({ navigation }) {
               <Text style={styles.subtitle}>Connectez-vous</Text>
             </View>
 
-            {/* ---------- FORMULAIRE ---------- */}
+           
             <View style={styles.form}>
-              {/* Champ EMAIL */}
+             
               <View style={styles.inputContainer}>
                 <Text style={styles.label}>Email</Text>
                 <TextInput
@@ -176,11 +214,11 @@ export default function LoginScreen({ navigation }) {
                   autoCapitalize="none"
                   keyboardType="email-address"
                   autoCorrect={false}
-                  editable={!loading} // champ désactivé pendant le chargement
+                  editable={!loading} 
                 />
               </View>
 
-              {/* Champ MOT DE PASSE avec œil pour afficher/masquer */}
+           
               <View style={styles.inputContainer}>
                 <Text style={styles.label}>Mot de passe</Text>
                 <View style={styles.passwordContainer}>
@@ -206,9 +244,7 @@ export default function LoginScreen({ navigation }) {
                 </View>
               </View>
 
-              {/* BOUTON SE CONNECTER
-                  → désactivé tant que canSubmit est false
-                  → affiche "Connexion..." pendant le chargement */}
+             
               <TouchableOpacity
                 style={[
                   styles.loginButton,
@@ -222,21 +258,68 @@ export default function LoginScreen({ navigation }) {
                 </Text>
               </TouchableOpacity>
 
-              {/* LIEN VERS INSCRIPTION */}
+             <TouchableOpacity
+                style={{ marginTop: 16, alignItems: 'center' }}
+                onPress={() => setModalForgotVisible(true)}
+                disabled={loading}
+              >
+                <Text style={{ color: '#007BFF', fontSize: 14 }}>
+                  Mot de passe oublié ?
+                </Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.registerLink}
                 onPress={() => navigation.navigate("Register")}
                 disabled={loading}
               >
                 <Text style={styles.registerLinkText}>
-                  Pas encore de compte ?{" "}
                   <Text style={styles.registerLinkBold}>S'inscrire</Text>
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
+
         </ScrollView>
       </KeyboardAvoidingView>
+            {/* MODALE MOT DE PASSE OUBLIÉ */}
+      <Modal visible={modalForgotVisible} transparent animationType="fade">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>Mot de passe oublié</Text>
+            <Text style={styles.modalSubtitle}>
+              Saisissez votre email. L'administrateur sera notifié pour vous aider.
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="votre@email.com"
+              placeholderTextColor="#9CA3AF"
+              value={emailForgot}
+              onChangeText={setEmailForgot}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              editable={!loadingForgot}
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+              <TouchableOpacity
+                style={{ flex: 1, padding: 12, backgroundColor: '#f0f0f0', borderRadius: 8, alignItems: 'center' }}
+                onPress={() => setModalForgotVisible(false)}
+                disabled={loadingForgot}
+              >
+                <Text style={{ color: '#374151', fontWeight: '600' }}>Annuler</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ flex: 1, padding: 12, backgroundColor: '#007BFF', borderRadius: 8, alignItems: 'center' }}
+                onPress={handleForgotPassword}
+                disabled={loadingForgot}
+              >
+                <Text style={{ color: '#fff', fontWeight: 'bold' }}>
+                  {loadingForgot ? 'Envoi...' : 'Envoyer'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -301,4 +384,29 @@ const styles = StyleSheet.create({
   registerLink: { marginTop: 16, alignItems: "center" },
   registerLinkText: { fontSize: 14, color: "#7f8c8d" },
   registerLinkBold: { color: "#007BFF", fontWeight: "bold" },
+
+    modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    width: '100%',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#111827',
+    marginBottom: 8,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: '#6B7280',
+    marginBottom: 16,
+  },
 });

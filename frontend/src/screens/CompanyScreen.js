@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,8 @@ import {
   Modal,
   Platform,
   FlatList,
-  RefreshControl
+  RefreshControl,
+  InteractionManager
 } from 'react-native';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
@@ -26,6 +27,8 @@ import { setCache, getCache } from '../database/Offlinecache';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { getConfigCategorie } from '../Config/categorieConfig';
+import ReservationModal from '../components/ReservationModal';
+import ProductItem from './ProductItem';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   partagerNatif,
@@ -83,6 +86,13 @@ const CompanyMapPreview = memo(function CompanyMapPreview({
   longitude,
   onPress,
 }) {
+  // La carte native est lourde : on la monte après les animations/chargements
+  const [pret, setPret] = useState(false);
+  useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => setPret(true));
+    return () => task.cancel();
+  }, []);
+
   const region = useMemo(
     () => ({
       latitude: latitude || -21.4526,
@@ -99,7 +109,11 @@ const CompanyMapPreview = memo(function CompanyMapPreview({
       onPress={onPress}
       activeOpacity={0.85}
     >
+      {!pret ? (
+        <View style={[styles.locationMap, { backgroundColor: '#E5E7EB' }]} />
+      ) : (
       <MapView
+        liteMode={Platform.OS === 'android'}
         style={styles.locationMap}
         scrollEnabled={false}
         zoomEnabled={false}
@@ -112,6 +126,7 @@ const CompanyMapPreview = memo(function CompanyMapPreview({
           <Marker coordinate={{ latitude, longitude }} />
         )}
       </MapView>
+      )}
 
       <View style={styles.locationOverlay}>
         <Ionicons name="navigate" size={14} color="#fff" />
@@ -121,107 +136,6 @@ const CompanyMapPreview = memo(function CompanyMapPreview({
   );
 });
 
-const ProductRow = memo(function ProductRow({
-  produit,
-  estComplet,
-  motsProduit,
-  onOpen,
-}) {
-  const enPromo = estEnPromoActive(produit);
-  const reduction = enPromo
-    ? calcReduction(produit.prix_produit, produit.prix_promo)
-    : 0;
-
-  const handlePress = useCallback(() => {
-    if (estComplet) {
-      Alert.alert(
-        'Non disponible',
-        `"${produit.nom_produit}" est complet à ces dates. Essayez d'autres dates.`
-      );
-      return;
-    }
-    onOpen(produit);
-  }, [estComplet, produit, onOpen]);
-
-  return (
-    <TouchableOpacity
-      style={[styles.produitCard, estComplet && styles.produitRowComplet]}
-      onPress={handlePress}
-      activeOpacity={estComplet ? 1 : 0.7}
-    >
-      {produit.photos_produit && produit.photos_produit.length > 0 ? (
-        <Image
-          source={{ uri: produit.photos_produit[0] }}
-          style={[styles.produitThumb, estComplet && { opacity: 0.4 }]}
-        />
-      ) : (
-        <View
-          style={[
-            styles.produitThumb,
-            styles.produitThumbPlaceholder,
-            estComplet && { opacity: 0.4 },
-          ]}
-        >
-          <Ionicons name="image-outline" size={24} color="#9CA3AF" />
-        </View>
-      )}
-
-      <View style={styles.produitInfo}>
-        <View style={styles.produitNomRow}>
-          <Text
-            style={[styles.produitName, estComplet && { color: '#9CA3AF' }]}
-            numberOfLines={1}
-          >
-            {produit.nom_produit}
-          </Text>
-          {enPromo && !estComplet && (
-            <View style={styles.badgePromo}>
-              <Ionicons name="pricetag" size={9} color="#B45309" />
-              <Text style={styles.badgePromoText}>-{reduction}%</Text>
-            </View>
-          )}
-        </View>
-
-         <Text style={styles.produitDetails} numberOfLines={1}>
-          {estComplet
-            ? ' Complet à ces dates'
-            : enPromo
-            ? `Jusqu'au ${new Date(produit.date_fin_promo).toLocaleDateString(
-                'fr-FR',
-                { day: '2-digit', month: 'short' }
-              )}${
-                produit.heure_fin_promo
-                  ? ` à ${produit.heure_fin_promo.slice(0, 5)}`
-                  : ''
-              }`
-            : produit.description_pro || `${motsProduit} disponible`}
-        </Text>
-      </View>
-
-      <View style={styles.produitPriceBlock}>
-        {enPromo && !estComplet ? (
-          <>
-            <Text style={styles.produitPriceOld}>
-              {Number(produit.prix_produit).toLocaleString('fr-FR')} Ar
-            </Text>
-            <Text style={styles.produitPricePromo}>
-              {Number(produit.prix_promo).toLocaleString('fr-FR')} Ar
-            </Text>
-          </>
-        ) : (
-          <>
-            <Text
-              style={[styles.produitPrice, estComplet && { color: '#9CA3AF' }]}
-            >
-              {Number(produit.prix_produit).toLocaleString('fr-FR')} Ar
-            </Text>
-            <Text style={styles.produitPriceSub}>par unité</Text>
-          </>
-        )}
-      </View>
-    </TouchableOpacity>
-  );
-});
 
 const AvisItem = memo(function AvisItem({ avis, onSignaler, user }) {
   const estMonAvis = user && avis.id_utilisateur === user.id;
@@ -303,15 +217,6 @@ function estEnPromoActive(produit) {
 }
 
 
-function calcReduction(prixNormal, prixPromo) {
-if(!prixNormal || !prixPromo) return 0;
-
-return Math.round((1 - prixPromo / prixNormal) * 100)
-
-}
-
-
-
 export default function CompanyScreen() {
   const { user } = useAuth();
   const route = useRoute();
@@ -330,7 +235,7 @@ export default function CompanyScreen() {
   const [produits, setProduits] = useState([]);
   const [loadingProduits, setLoadingProduits] = useState(true);
 
-   const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [estFavori, setEstFavori] = useState(false);
   const [loadingFavori, setLoadingFavori] = useState(false);
 
@@ -357,6 +262,7 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
  const [vehicules, setVehicules] = useState([]);
  const [loadingTransport, setLoadingTransport] = useState(false);
 
+ const [modalRdvVisible, setModalRdvVisible] = useState(false);
   const [modalRechercheVisible, setModalRechercheVisible] = useState(false);
   const [villesDepart, setVillesDepart] = useState([]);
   const [villesArrivee, setVillesArrivee] = useState([]); 
@@ -377,6 +283,8 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
   const [rechercheFaite, setRechercheFaite] = useState(false);
 
   const { addToCart } = useCart();
+  const ajoutEnCours = useRef(false); // verrou anti double-clic
+  const [ajoutPanier, setAjoutPanier] = useState(false);
 
   const config = useMemo(
     () => getConfigCategorie(entreprise?.categorie || null),
@@ -392,10 +300,22 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
 
   const loadProduits = useCallback(async (entrepriseId, debut = null, fin = null) => {
     try {
-      setLoadingProduits(true);
+      const cacheKey = `produits_${entrepriseId}`;
+
+      // Affichage instantané depuis le cache (sans recherche par dates)
+      if (!debut && !fin) {
+        const cachedTop = await getCache(cacheKey);
+        if (cachedTop && cachedTop.length) {
+          setProduits(cachedTop);
+          setLoadingProduits(false);
+        } else {
+          setLoadingProduits(true);
+        }
+      } else {
+        setLoadingProduits(true);
+      }
 
       const netState = await NetInfo.fetch();
-      const cacheKey = `produits_${entrepriseId}`;
 
    
       if (!netState.isConnected && !debut && !fin) {
@@ -414,12 +334,34 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
       );
 
       if (error) throw error;
-      setProduits(data || []);
-
       
-      if (!debut && !fin) {
-        await setCache(cacheKey, data || []);
-      }
+      const {data : promosData} = await supabase
+      .from('promotions')
+      .select('*')
+      .eq('active', true)
+      .in('id_produit', (data || []).map(p => p.id));
+
+      const produitsAvecPromos = (data || []).map(produit => {
+        const promo = (promosData || []).find(p => p.id_produit === produit.id);
+        
+        if (promo) {
+          return {
+            ...produit,
+            prix_promo: promo.prix_promo,
+            date_debut_promo: promo.date_debut_promo,
+            date_fin_promo: promo.date_fin_promo,
+            heure_debut_promo: promo.heure_debut_promo,
+            heure_fin_promo: promo.heure_fin_promo,
+          };
+        }
+        return produit;
+      });
+
+    setProduits(produitsAvecPromos); 
+
+  if (!debut && !fin) {
+        await setCache(cacheKey, produitsAvecPromos);
+ }  
     } catch (error) {
       console.error('Erreur chargement produits:', error);
 
@@ -480,16 +422,6 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
           if (t.ville_arrivee) setArrivee.add(t.ville_arrivee.trim());
         });
         setVillesDepart(Array.from(setDepart).sort());
-       
-        console.log('Total trajets futurs:', trajetsFuturs.length);
-        console.log('Villes départ:', Array.from(setDepart));
-        console.log('Villes arrivée:', Array.from(setArrivee));
-        console.log('Trajets:', trajetsFuturs.map(t => ({
-        id: t.id_trajet,
-        de: t.ville_depart,
-        vers: t.ville_arrivee,
-        date: t.date_depart,
-      })));
         setVillesArrivee(Array.from(setArrivee).sort());
       } else {
         setTrajets([]);
@@ -563,17 +495,14 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
       Alert.alert('Erreur', 'Vous devez être connecté pour laisser un avis');
       return;
     }
-    if (note === 0) {
-      Alert.alert('Erreur', 'Veuillez sélectionner une note');
-      return;
-    }
+   
 
     setSubmitting(true);
     try {
       const { error } = await supabase.from('avis').insert({
         id_utilisateur: user.id,
         id_entreprise: entreprise.id,
-        note,
+        note: note === 0 ? null : note,
         commentaire,
       });
       if (error) throw error;
@@ -657,8 +586,8 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
   }, []);
 
   const handleActionProduit = useCallback(
-    (produit) => {
-      // MODIFIÉ : catégories "devis" -> on ouvre le formulaire de demande au lieu du panier
+    async (produit) => {
+      
       if (mode === 'devis') {
         setDevisProduit(produit);
         fermerModale();
@@ -680,12 +609,21 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
           dateFin: dateFin ? dateFin.toISOString() : null,
         });
       } else {
-        addToCart(produit);
+        // Anti double-clic : on ignore tout appui tant que l'ajout n'est pas fini
+        if (ajoutEnCours.current) return;
+        ajoutEnCours.current = true;
+        setAjoutPanier(true);
+        // On ferme la modale tout de suite : l'utilisateur n'attend plus
         fermerModale();
-        Alert.alert(
-          '🛒 Ajouté',
-          `${produit.nom_produit} a été ajouté à votre ${mots.panier}`
-        );
+        try {
+          await addToCart(produit);
+        } catch (e) {
+          console.error('Erreur ajout panier:', e);
+          Alert.alert('Erreur', "Impossible d'ajouter au panier.");
+        } finally {
+          ajoutEnCours.current = false;
+          setAjoutPanier(false);
+        }
       }
     },
     [mode, besoinDuree, navigation, entreprise, dateDebut, dateFin, addToCart, mots, fermerModale]
@@ -757,25 +695,33 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
 
 
   useEffect(() => {
+    let annule = false;
+
+    const chargerReste = (e) => {
+      const estTransportCat = e.categorie?.trim().toLowerCase() === 'transport';
+      // Tout en parallèle, sans bloquer l'affichage de l'écran
+      loadAvis(e.id);
+      loadProduits(e.id);
+      if (estTransportCat) loadTransport(e.id);
+    };
+
     const loadCompany = async () => {
+      const cacheKey = `entreprise_${id}`;
+      let aAffiche = false;
+
+      // 1) Affichage immédiat depuis le cache s'il existe
       try {
-        const netState = await NetInfo.fetch();
-        const cacheKey = `entreprise_${id}`;
-
-
-        if (!netState.isConnected) {
-          const cached = await getCache(cacheKey);
-          if (cached) {
-            setEntreprise(cached);
-            await Promise.all([
-              loadAvis(cached.id),
-              loadProduits(cached.id),
-            ]);
-          }
+        const cached = await getCache(cacheKey);
+        if (cached && !annule) {
+          setEntreprise(cached);
           setLoading(false);
-          return;
+          aAffiche = true;
+          chargerReste(cached);
         }
+      } catch (e) {}
 
+      // 2) Rafraîchissement depuis Supabase
+      try {
         const { data, error } = await supabase
           .from('entreprises')
           .select('*, villes(nom, latitude, longitude), categories(nom)')
@@ -783,7 +729,7 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
           .maybeSingle();
 
         if (error) throw error;
-        if (data) {
+        if (data && !annule) {
           const e = {
             ...data,
             ville: data.villes?.nom || '',
@@ -791,91 +737,92 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
             ville_longitude: data.villes?.longitude,
             categorie: data.categories?.nom || '',
           };
-           setEntreprise(e);
-          await setCache(`entreprise_${id}`, e);
-
-          const estTransportCat =
-            e.categorie?.trim().toLowerCase() === 'transport';
-
-          await Promise.all([
-            loadAvis(e.id),
-            loadProduits(e.id),
-            estTransportCat ? loadTransport(e.id) : Promise.resolve(),
-          ]);
-
-          
-          if (user) {
-            const { data: fav } = await supabase
-              .from('favoris')
-              .select('id')
-              .eq('id_utilisateur', user.id)
-              .eq('id_entreprise', e.id)
-              .maybeSingle();
-            setEstFavori(!!fav);
-          }
+          setEntreprise(e);
+          setLoading(false);
+          setCache(cacheKey, e); // pas de await : on n'attend pas l'écriture
+          if (!aAffiche) chargerReste(e);
         }
       } catch (error) {
         console.error('Erreur chargement entreprise:', error);
-         const cached = await getCache(`entreprise_${id}`);
-        if (cached) {
-          setEntreprise(cached);
-          await Promise.all([
-            loadAvis(cached.id),
-            loadProduits(cached.id),
-          ]);
-        }
       } finally {
-        setLoading(false);
+        if (!annule) setLoading(false);
       }
     };
+
     loadCompany();
-  }, [id, loadAvis, loadProduits, loadTransport, user]);
+    return () => {
+      annule = true;
+    };
+  }, [id, loadAvis, loadProduits, loadTransport]);
+
+  // Favori : séparé, ne bloque rien et ne relance pas tout le chargement
+  useEffect(() => {
+    if (!user?.id || !id) return;
+    let annule = false;
+    (async () => {
+      try {
+        const { data: fav } = await supabase
+          .from('favoris')
+          .select('id')
+          .eq('id_utilisateur', user.id)
+          .eq('id_entreprise', id)
+          .maybeSingle();
+        if (!annule) setEstFavori(!!fav);
+      } catch (e) {}
+    })();
+    return () => {
+      annule = true;
+    };
+  }, [user?.id, id]);
 
   useEffect(() => {
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
-      setUserLocation({
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-      });
-    })();
+    let annule = false;
+    const task = InteractionManager.runAfterInteractions(async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted' || annule) return;
+
+        // Dernière position connue = quasi instantané
+        const last = await Location.getLastKnownPositionAsync();
+        if (last && !annule) {
+          setUserLocation({
+            latitude: last.coords.latitude,
+            longitude: last.coords.longitude,
+          });
+          return;
+        }
+        const location = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Low,
+        });
+        if (!annule) {
+          setUserLocation({
+            latitude: location.coords.latitude,
+            longitude: location.coords.longitude,
+          });
+        }
+      } catch (e) {}
+    });
+    return () => {
+      annule = true;
+      task.cancel();
+    };
   }, []);
 
   const keyExtractorProduit = useCallback((item) => String(item.id), []);
 
-  const renderProduitItem = useCallback(
+    const renderProduitItem = useCallback(
     ({ item }) => (
-      <ProductRow
+      <ProductItem
         produit={item}
         estComplet={rechercheFaite && (item.places_restantes || 0) <= 0}
         motsProduit={mots.produit}
         onOpen={ouvrirModale}
+        mode={mode} // ⭐ On passe le mode
       />
     ),
-    [rechercheFaite, mots.produit, ouvrirModale]
+    [rechercheFaite, mots.produit, ouvrirModale, mode]
   );
-
-    
-  const verifierFavori = useCallback(async () => {
-    if (!user) return;
-    try {
-      const { data, error } = await supabase
-        .from('favoris')
-        .select('id')
-        .eq('id_utilisateur', user.id)
-        .eq('id_entreprise', id)
-        .maybeSingle();
-
-      if (error) throw error;
-      setEstFavori(!!data);
-    } catch (error) {
-      console.error('Erreur vérif favori:', error);
-    }
-  }, [user, id]);
+ 
 
   const toggleFavori = useCallback(async () => {
     if (!user) {
@@ -919,10 +866,18 @@ const [submittingDevis, setSubmittingDevis] = useState(false);
   }, [user, id, estFavori]);
 
 
-  const RAISONS_SIGNALEMENT = [
+
+  const RAISONS_ENTREPRISE = [
     { key: 'contenu_abusif', label: 'Contenu abusif / insultant' },
     { key: 'info_fausse', label: 'Information fausse' },
-    { key: 'photo_non_conforme', label: 'Photo non conforme' },
+    { key: 'photo_non_conforme', label: 'Photo / logo non conforme' },
+    { key: 'arnaque', label: 'Arnaque / fraude' },
+    { key: 'autre', label: 'Autre' },
+  ];
+
+  const RAISONS_AVIS = [
+    { key: 'contenu_abusif', label: 'Contenu abusif / insultant' },
+    { key: 'info_fausse', label: 'Information fausse' },
     { key: 'arnaque', label: 'Arnaque / fraude' },
     { key: 'autre', label: 'Autre' },
   ];
@@ -1016,8 +971,8 @@ const envoyerDemandeDevis = useCallback(async () => {
       date_souhaitee: devisDate ? devisDate.toISOString() : null,
       telephone_contact: devisTelephone.trim() || null,
       statut: 'nouvelle',
-      id_produit: devisProduit?.id || null,        // MODIFIÉ
-      type_demande: config.typeDemande || 'devis', // MODIFIÉ
+      id_produit: devisProduit?.id || null,        
+      type_demande: config.typeDemande || 'devis', 
     });
     if (error) throw error;
 
@@ -1156,19 +1111,30 @@ const envoyerDemandeDevis = useCallback(async () => {
                 </TouchableOpacity>
 
                    
+               
+       {(mode === 'devis' || mode === 'rendez_vous') && (
+  <TouchableOpacity
+    style={styles.actionBtn}
+    onPress={() => setModalRdvVisible(true)}
+  >
+    <Ionicons name="calendar-outline" size={20} color="#10B981" />
+    <Text style={[styles.actionBtnText, { color: '#10B981' }]}>
+      Rendez-vous
+    </Text>
+  </TouchableOpacity>
+)}
+
                 {mode === 'devis' && (
                   <TouchableOpacity
                     style={styles.actionBtn}
-                    onPress={() => { setDevisProduit(null); setModalDevisVisible(true); }} // MODIFIÉ : demande générale, sans produit
+                    onPress={() => { setDevisProduit(null); setModalDevisVisible(true); }}
                   >
                     <Ionicons name="document-text-outline" size={20} color="#8B5CF6" />
                     <Text style={[styles.actionBtnText, { color: '#8B5CF6' }]}>
-                      {/* MODIFIÉ : libellé selon la catégorie */}
                       {config.typeDemande === 'visite' ? 'Visite' : config.typeDemande === 'contact' ? 'Contacter' : 'Devis'}
                     </Text>
                   </TouchableOpacity>
                 )}
-
 
                 <TouchableOpacity
                   style={styles.actionBtn}
@@ -1267,29 +1233,11 @@ const envoyerDemandeDevis = useCallback(async () => {
               </View>
             </View>
 
-            <View style={styles.section}>
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>Localisation</Text>
-
-                 <CompanyMapPreview
-                  latitude={positionEntreprise(entreprise)?.latitude}     // MODIFIÉ
-                  longitude={positionEntreprise(entreprise)?.longitude}   // MODIFIÉ
-                  onPress={openItineraire}
-                />
-
-                <View style={styles.locationAddressRow}>
-                  <Ionicons name="location" size={16} color="#EF4444" />
-                  <Text style={styles.locationAddressText} numberOfLines={2}>
-                    {entreprise.adresse || 'Adresse non renseignée'}
-                  </Text>
-                </View>
-              </View>
-            </View>
 
            
             {estTransport && (
               <>
-                {/* ---------- BOUTON RECHERCHE ---------- */}
+        
                 <View style={styles.section}>
                   <View style={styles.card}>
                     <TouchableOpacity
@@ -1353,7 +1301,7 @@ const envoyerDemandeDevis = useCallback(async () => {
                   </View>
                 </View>
 
-                {/* ---------- RÉSULTATS ---------- */}
+
                 {rechercheActive && (
                   <View style={styles.section}>
                     <View style={styles.card}>
@@ -1429,7 +1377,7 @@ const envoyerDemandeDevis = useCallback(async () => {
                   </View>
                 )}
 
-                {/* ---------- ITINÉRAIRES POPULAIRES ---------- */}
+
                 {!rechercheActive && (
                   <View style={styles.section}>
                     <View style={styles.card}>
@@ -1504,7 +1452,6 @@ const envoyerDemandeDevis = useCallback(async () => {
                   </View>
                 )}
 
-                {/* ---------- NOTRE FLOTTE ---------- */}
                 {!rechercheActive && (
                   <View style={styles.section}>
                     <View style={styles.card}>
@@ -1582,7 +1529,6 @@ const envoyerDemandeDevis = useCallback(async () => {
               </>
             )}
 
-            {/* ----- Section produits (non transport) ----- */}
                        {!estTransport && besoinDuree && (
               <View style={styles.section}>
                 <View style={styles.card}>
@@ -1716,6 +1662,22 @@ const envoyerDemandeDevis = useCallback(async () => {
         }
         ListFooterComponent={
           <>
+          <View style={styles.section}>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Localisation</Text>
+                <CompanyMapPreview
+                  latitude={positionEntreprise(entreprise)?.latitude}
+                  longitude={positionEntreprise(entreprise)?.longitude}
+                  onPress={openItineraire}
+                />
+                <View style={styles.locationAddressRow}>
+                  <Ionicons name="location" size={16} color="#EF4444" />
+                  <Text style={styles.locationAddressText} numberOfLines={2}>
+                    {entreprise.adresse || 'Adresse non renseignée'}
+                  </Text>
+                </View>
+              </View>
+            </View>
             <View style={styles.section}>
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>Avis des clients ({nbAvis})</Text>
@@ -1807,21 +1769,14 @@ const envoyerDemandeDevis = useCallback(async () => {
                 )}
 
                         <ScrollView style={styles.modalBody}>
-                  {/* ⭐ Badge promo */}
-                  {estEnPromoActive(produitSelectionne) && (
+                         {estEnPromoActive(produitSelectionne) && (
                     <View style={styles.modalPromoBadge}>
                       <Ionicons name="pricetag" size={10} color="#B45309" />
                       <Text style={styles.modalPromoBadgeText}>
-                        -
-                        {calcReduction(
-                          produitSelectionne.prix_produit,
-                          produitSelectionne.prix_promo
-                        )}
-                        %
+                        -{Math.round((1 - produitSelectionne.prix_promo / produitSelectionne.prix_produit) * 100)}%
                       </Text>
                     </View>
                   )}
-
                   <Text style={styles.modalName}>
                     {produitSelectionne.nom_produit}
                   </Text>
@@ -1856,7 +1811,7 @@ const envoyerDemandeDevis = useCallback(async () => {
                       'Aucune description fournie.'}
                   </Text>
 
-                  {/* MODIFIÉ : stock caché pour les catégories qui n'en ont pas (Photographe, Immobilier...) */}
+                
                   {config.afficherStock !== false && (
                     <View style={styles.modalStockRow}>
                       <Text style={styles.modalStockLabel}>Stock</Text>
@@ -1882,10 +1837,11 @@ const envoyerDemandeDevis = useCallback(async () => {
                       <Ionicons name="share-social-outline" size={18} color="#374151" />
                     </TouchableOpacity>
 
-                    {/* ⭐ Bouton principal compact */}
+                   
                     <TouchableOpacity
                       style={styles.modalPrimaryBtn}
                       onPress={() => handleActionProduit(produitSelectionne)}
+                      disabled={ajoutPanier}
                       activeOpacity={0.85}
                     >
                       <Ionicons
@@ -2085,7 +2041,7 @@ const envoyerDemandeDevis = useCallback(async () => {
           </View>
                </TouchableOpacity>
       </Modal>
-            {/*  MODALE DEMANDE DE SERVICE */}
+         
       <Modal
         visible={modalDevisVisible}
         transparent
@@ -2187,7 +2143,6 @@ const envoyerDemandeDevis = useCallback(async () => {
       </Modal>
 
 
-      {/*  MODALE SIGNALEMENT */}
       <Modal
         visible={modalSignalementVisible}
         transparent
@@ -2219,7 +2174,7 @@ const envoyerDemandeDevis = useCallback(async () => {
 
               <Text style={styles.fieldLabel}>Pourquoi signalez-vous ce contenu ?</Text>
 
-              {RAISONS_SIGNALEMENT.map((r) => (
+              {(signalementCible?.type === 'entreprise' ? RAISONS_ENTREPRISE : RAISONS_AVIS).map((r) => (
                 <TouchableOpacity
                   key={r.key}
                   style={styles.raisonItem}
@@ -2281,6 +2236,11 @@ const envoyerDemandeDevis = useCallback(async () => {
           </View>
         </View>
       </Modal>
+      <ReservationModal
+  visible={modalRdvVisible}
+  onClose={() => setModalRdvVisible(false)}
+  entreprise={entreprise}
+/>
     </SafeAreaView>
   );
 }
@@ -2291,7 +2251,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   errorText: { fontSize: 16, color: '#DC2626' },
 
-  // ---------- COUVERTURE ----------
+
   imageContainer: { position: 'relative', height: 240 },
   image: { width: '100%', height: '100%', resizeMode: 'cover' },
   imageOverlay: {
@@ -2325,7 +2285,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   }, 
 
-  // ---------- EN-TÊTE ----------
+
   headerSection: {
     paddingHorizontal: 20,
     paddingTop: 20,
@@ -2357,7 +2317,7 @@ const styles = StyleSheet.create({
   actionBtn: { alignItems: 'center', gap: 4 },
    actionBtnText: { fontSize: 11, color: '#374151', fontWeight: '600' },
 
-  // ---------- SECTIONS ----------
+
   section: { paddingHorizontal: 16, paddingTop: 16 },
   card: {
     backgroundColor: '#fff',
@@ -2378,7 +2338,6 @@ const styles = StyleSheet.create({
   },
   cardText: { fontSize: 14, lineHeight: 22, color: '#4B5563' },
 
-  // ---------- INFORMATIONS ----------
   infoRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -2400,7 +2359,7 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
 
-  // ---------- PRODUITS ----------
+
   produitsHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -2409,54 +2368,12 @@ const styles = StyleSheet.create({
   },
   produitsCount: { fontSize: 12, color: '#9CA3AF' },
 
-  produitCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    padding: 12,
-    marginHorizontal: 16,
-    marginTop: 12,
-    gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-  },
+  
   produitsStatusBox: {
     paddingHorizontal: 32,
     paddingTop: 12,
   },
-  produitThumb: {
-    width: 60,
-    height: 60,
-    borderRadius: 10,
-    backgroundColor: '#F3F4F6',
-  },
-  produitThumbPlaceholder: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  produitInfo: { flex: 1 },
-  produitName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 2,
-  },
-  produitDetails: { fontSize: 12, color: '#6B7280' },
-  produitPriceBlock: { alignItems: 'flex-end' },
-  produitPrice: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#111827',
-  },
-  produitPriceSub: {
-    fontSize: 10,
-    color: '#9CA3AF',
-    marginTop: 2,
-  },
+
 
   emptyText: {
     fontSize: 13,
@@ -2465,7 +2382,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
 
-  // ---------- AVIS ----------
+
   avisForm: {
     paddingBottom: 12,
     borderBottomWidth: 1,
@@ -2528,7 +2445,6 @@ const styles = StyleSheet.create({
   },
   avisDate: { fontSize: 11, color: '#9CA3AF' },
 
-  // ---------- TRANSPORT ----------
   vehiculeButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2540,7 +2456,7 @@ const styles = StyleSheet.create({
   },
   vehiculeButtonText: { color: '#fff', fontWeight: 'bold', fontSize: 15 },
 
-  // ---------- MODALE PRODUIT ----------
+  
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.55)',
@@ -2626,7 +2542,7 @@ const styles = StyleSheet.create({
   },
   modalText: { fontSize: 14, lineHeight: 22, color: '#374151' },
    
-  // ⭐ Stock discret
+
   modalStockRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2648,7 +2564,6 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
 
-  // ⭐ Footer compact
    modalFooter: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -2690,7 +2605,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  // ---------- LOCALISATION ----------
+ 
   locationCard: {
     borderRadius: 12,
     overflow: 'hidden',
@@ -2734,7 +2649,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
-  // ---------- SÉLECTEUR DE DATES ----------
   dateSelectorBox: {
     backgroundColor: '#F9FAFB',
     borderRadius: 12,
@@ -2798,7 +2712,7 @@ const styles = StyleSheet.create({
   produitRowComplet: {
     opacity: 0.6,
   },
-   // ⭐ PROMO côté client
+ 
   produitNomRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2830,7 +2744,7 @@ const styles = StyleSheet.create({
     color: '#B45309',
   },
 
-  // ⭐ MODIF : ---------- TRANSPORT : ITINÉRAIRES ----------
+
   itineraireRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2875,7 +2789,7 @@ const styles = StyleSheet.create({
    
   },
 
-  // ⭐ MODIF : ---------- TRANSPORT : FLOTTE ----------
+
   vehiculeRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2946,7 +2860,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // ⭐ MODIF : ---------- BANDEAU RECHERCHE ACTIVE ----------
+  
   searchActiveBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2977,7 +2891,7 @@ const styles = StyleSheet.create({
     color: '#2563EB',
   },
 
-  // ⭐ MODIF : ---------- MODALE RECHERCHE ----------
+
   modalSheet: {
     backgroundColor: '#fff',
     borderTopLeftRadius: 24,
@@ -3007,7 +2921,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 
-  // ⭐ MODIF : ---------- CHAMPS ----------
+
   fieldLabel: {
     fontSize: 12,
     fontWeight: '600',
@@ -3042,7 +2956,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // ⭐ MODIF : ---------- BOUTON RECHERCHER ----------
   btnSearch: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3080,7 +2993,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // ⭐ SIGNALEMENTS
+
   avisRight: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3146,9 +3059,5 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
   
-  modalFooterRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
- 
+
 });

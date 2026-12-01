@@ -67,6 +67,17 @@ export default function AddTrajetScreen({ navigation, route }) {
       Alert.alert('Erreur', 'Aucun véhicule sélectionné');
       return;
     }
+  const dateHeureTrajet = new Date(`${dateDepart}T${heureDepart}:00`);
+    const maintenant = new Date();
+
+    if (dateHeureTrajet < maintenant) {
+      Alert.alert(
+        'Date invalide',
+        'Vous ne pouvez pas créer un trajet avec une date ou une heure déjà passée. Veuillez choisir une date future.'
+      );
+      return;
+    }
+
 
     setLoading(true);
     try {

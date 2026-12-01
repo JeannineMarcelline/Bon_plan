@@ -89,7 +89,7 @@ export default function AdminEntrepriseScreen() {
         ? `Félicitations ! "${nomEntreprise}" est maintenant visible dans l'app client.`
         : `"${nomEntreprise}" a été refusée par l'administrateur.`;
 
-      // Si refus avec raison, on l'ajoute au message
+   
       if (!estValide && raison) {
         message += ` Raison : ${raison}`;
       }
@@ -129,7 +129,7 @@ export default function AdminEntrepriseScreen() {
     fermerRefusModal();
 
     try {
-      // 1. Mettre à jour le statut + la raison
+     
       const { error } = await supabase
         .from('entreprises')
         .update({
@@ -140,7 +140,7 @@ export default function AdminEntrepriseScreen() {
 
       if (error) throw error;
 
-      // 2. Notifier le propriétaire avec la raison
+      
       await notifierProprietaire(entreprise.id, 'refuse', entreprise.nom, raison);
 
       Alert.alert('Succès', "L'entreprise a été refusée et le propriétaire a été notifié.");
@@ -151,9 +151,6 @@ export default function AdminEntrepriseScreen() {
     }
   };
 
-  // ============================================================
-  // CHANGEMENT DE STATUT (Valider / Refuser simple)
-  // ============================================================
   const updateStatut = async (id, nouveauStatut, nom) => {
     const actionLabel = nouveauStatut === 'valide' ? 'valider' : 'refuser';
 
@@ -194,10 +191,8 @@ export default function AdminEntrepriseScreen() {
     );
   };
 
-  // ============================================================
-  // DÉSACTIVER / RÉACTIVER
-  // ============================================================
-  const handleDesactiver = (id, nom) => {
+ 
+     const handleDesactiver = (id, nom) => {
     Alert.alert(
       "Désactiver l'entreprise",
       `Voulez-vous vraiment désactiver "${nom}" ?\n\nElle ne sera plus visible dans l'app client.`,
@@ -206,13 +201,45 @@ export default function AdminEntrepriseScreen() {
         {
           text: 'Désactiver',
           style: 'destructive',
-          onPress: () => updateStatut(id, 'refuse', nom),
+          onPress: async () => {
+            try {
+            
+              const { error } = await supabase
+                .from('entreprises')
+                .update({ statutvalidation: 'bloque' })
+                .eq('id', id);
+
+              if (error) throw error;
+
+             
+              const { data: entData } = await supabase
+                .from('entreprises')
+                .select('utilisateur_id')
+                .eq('id', id)
+                .maybeSingle();
+
+              if (entData?.utilisateur_id) {
+                await supabase.from('notifications').insert({
+                  utilisateur_id: entData.utilisateur_id,
+                  titre: 'Entreprise bloquée',
+                  message: `Votre entreprise "${nom}" a été désactivée par l'administrateur. Veuillez le contacter pour plus d'informations.`,
+                  lue: false,
+                });
+              }
+
+              Alert.alert('Succès', "L'entreprise a été désactivée et le propriétaire a été notifié.");
+              loadEntreprises();
+            } catch (error) {
+              console.error('Erreur désactivation:', error);
+              Alert.alert('Erreur', "Impossible de désactiver l'entreprise.");
+            }
+          },
         },
       ]
     );
   };
 
-  const handleReactive = (id, nom) => {
+    const handleReactive = (id, nom) => {
     Alert.alert(
       "Réactiver l'entreprise",
       `Voulez-vous vraiment réactiver "${nom}" ?\n\nElle sera de nouveau visible dans l'app client.`,
@@ -220,24 +247,51 @@ export default function AdminEntrepriseScreen() {
         { text: 'Annuler', style: 'cancel' },
         {
           text: 'Réactiver',
-          onPress: () => updateStatut(id, 'valide', nom),
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from('entreprises')
+                .update({ statutvalidation: 'valide' })
+                .eq('id', id);
+
+              if (error) throw error;
+
+              const { data: entData } = await supabase
+                .from('entreprises')
+                .select('utilisateur_id')
+                .eq('id', id)
+                .maybeSingle();
+
+              if (entData?.utilisateur_id) {
+                await supabase.from('notifications').insert({
+                  utilisateur_id: entData.utilisateur_id,
+                  titre: 'Entreprise réactivée',
+                  message: `Félicitations ! Votre entreprise "${nom}" a été réactivée par l'administrateur.`,
+                  lue: false,
+                });
+              }
+
+              Alert.alert('Succès', "L'entreprise a été réactivée.");
+              loadEntreprises();
+            } catch (error) {
+              console.error('Erreur réactivation:', error);
+              Alert.alert('Erreur', "Impossible de réactiver l'entreprise.");
+            }
+          },
         },
       ]
     );
   };
-
-  // ============================================================
-  // HELPERS
-  // ============================================================
   const getStatutStyle = (statut) => {
     if (statut === 'valide') return styles.statutValide;
-    if (statut === 'refuse') return styles.statutRefuse;
+   if (statut === 'refuse' || statut === 'bloque') return styles.statutRefuse;
     return styles.statutEnAttente;
   };
 
   const getStatutLabel = (statut) => {
     if (statut === 'valide') return 'Validée';
     if (statut === 'refuse') return 'Refusée';
+    if (statut === 'bloque') return 'Bloquée';
     return 'En attente';
   };
 
@@ -251,9 +305,7 @@ export default function AdminEntrepriseScreen() {
     setEntrepriseSelectionnee(null);
   };
 
-  // ============================================================
-  // RENDU CARTE
-  // ============================================================
+
   const renderItem = ({ item }) => (
     <TouchableOpacity
       style={styles.card}
@@ -296,9 +348,7 @@ export default function AdminEntrepriseScreen() {
     </TouchableOpacity>
   );
 
-  // ============================================================
-  // RENDU PRINCIPAL
-  // ============================================================
+  
   if (loading) {
     return (
       <SafeAreaView style={styles.center}>
@@ -332,9 +382,7 @@ export default function AdminEntrepriseScreen() {
         }
       />
 
-      {/* ============================================================
-          MODALE DE DÉTAIL
-      ============================================================ */}
+      
       <Modal
         visible={modalVisible}
         transparent
@@ -356,7 +404,7 @@ export default function AdminEntrepriseScreen() {
                   contentContainerStyle={styles.modalScroll}
                   showsVerticalScrollIndicator={false}
                 >
-                  {/* Identité */}
+                
                   <View style={styles.modalIdentity}>
                     {entrepriseSelectionnee.logo ? (
                       <Image source={{ uri: entrepriseSelectionnee.logo }} style={styles.modalLogo} />
@@ -376,7 +424,7 @@ export default function AdminEntrepriseScreen() {
 
                   <View style={styles.modalSeparator} />
 
-                  {/* Propriétaire */}
+                  
                   <View style={styles.infoCard}>
                     <View style={[styles.infoCardIcon, { backgroundColor: '#EFF6FF' }]}>
                       <Ionicons name="person" size={20} color="#2563EB" />
@@ -395,7 +443,7 @@ export default function AdminEntrepriseScreen() {
                     </View>
                   </View>
 
-                  {/* Localisation */}
+                
                   <View style={styles.infoCard}>
                     <View style={[styles.infoCardIcon, { backgroundColor: '#FEF3C7' }]}>
                       <Ionicons name="location" size={20} color="#D97706" />
@@ -411,7 +459,7 @@ export default function AdminEntrepriseScreen() {
                     </View>
                   </View>
 
-                  {/* Catégorie */}
+               
                   <View style={styles.infoCard}>
                     <View style={[styles.infoCardIcon, { backgroundColor: '#F5F3FF' }]}>
                       <Ionicons name="pricetag" size={20} color="#7C3AED" />
@@ -424,7 +472,6 @@ export default function AdminEntrepriseScreen() {
                     </View>
                   </View>
 
-                  {/* Contact */}
                   {(entrepriseSelectionnee.telephone || entrepriseSelectionnee.siteweb) && (
                     <View style={styles.infoCard}>
                       <View style={[styles.infoCardIcon, { backgroundColor: '#ECFDF5' }]}>
@@ -459,7 +506,7 @@ export default function AdminEntrepriseScreen() {
                     </View>
                   )}
 
-                  {/* Description */}
+                 
                   <View style={styles.descriptionCard}>
                     <View style={styles.descriptionHeader}>
                       <Ionicons name="document-text" size={18} color="#6B7280" />
@@ -470,7 +517,6 @@ export default function AdminEntrepriseScreen() {
                     </Text>
                   </View>
 
-                  {/* Raison de refus (si déjà refusée) */}
                   {entrepriseSelectionnee.statutvalidation === 'refuse' && entrepriseSelectionnee.raison_refus && (
                     <View style={styles.raisonRefusCard}>
                       <View style={styles.descriptionHeader}>
@@ -486,7 +532,7 @@ export default function AdminEntrepriseScreen() {
                   )}
                 </ScrollView>
 
-                {/* Actions */}
+               
                 <View style={styles.modalActions}>
                   {entrepriseSelectionnee.statutvalidation === 'en_attente' && (
                     <>
@@ -532,7 +578,7 @@ export default function AdminEntrepriseScreen() {
                     </TouchableOpacity>
                   )}
 
-                  {entrepriseSelectionnee.statutvalidation === 'refuse' && (
+                  {entrepriseSelectionnee.statutvalidation === 'refuse' || entrepriseSelectionnee.statutvalidation === 'bloque' && (
                     <TouchableOpacity
                       style={[styles.modalBtn, styles.modalBtnReactive]}
                       onPress={() => {
@@ -551,9 +597,6 @@ export default function AdminEntrepriseScreen() {
         </View>
       </Modal>
 
-      {/* ============================================================
-          MODALE DE REFUS
-      ============================================================ */}
       <Modal
         visible={refusModalVisible}
         transparent
@@ -655,9 +698,7 @@ export default function AdminEntrepriseScreen() {
   );
 }
 
-// ============================================================
-// STYLES
-// ============================================================
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F9FAFB' },
 
@@ -728,7 +769,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 60 },
   emptyText: { fontSize: 16, color: '#9CA3AF', marginTop: 12 },
 
-  // ---------- MODALE DÉTAIL ----------
+
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   modalContent: {
     backgroundColor: '#fff',
@@ -838,7 +879,7 @@ const styles = StyleSheet.create({
   },
   descriptionText: { fontSize: 14, color: '#374151', lineHeight: 22 },
 
-  // Raison de refus (affichée si l'entreprise est déjà refusée)
+
   raisonRefusCard: {
     backgroundColor: '#FEF2F2',
     borderRadius: 14,
@@ -849,7 +890,6 @@ const styles = StyleSheet.create({
   },
   raisonRefusText: { fontSize: 14, color: '#991B1B', lineHeight: 22, fontStyle: 'italic' },
 
-  // ---------- ACTIONS MODALE ----------
   modalActions: {
     flexDirection: 'row',
     gap: 10,
@@ -874,7 +914,7 @@ const styles = StyleSheet.create({
   modalBtnDesactiver: { backgroundColor: '#EA580C' },
   modalBtnReactive: { backgroundColor: '#2563EB' },
 
-  // ---------- MODALE REFUS ----------
+
   refusOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
