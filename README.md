@@ -34,9 +34,13 @@ Projet en cours de développement.
 
 ##  Captures d'écran
 
-<img src="frontend/accueil.jpeg" width="250">
-<img src="frontend/reservation.jpeg" width="250">
-<img src="frontend/commande.jpeg" width="250">
+<table>
+  <tr>
+    <td align="center"><img src="frontend/accueil.jpeg" width="200"><br>Accueil</td>
+    <td align="center"><img src="frontend/reservation.jpeg" width="200"><br>Réservation</td>
+    <td align="center"><img src="frontend/commande.jpeg" width="200"><br>Commande</td>
+  </tr>
+</table>
 
 ## ▶ Lancer le projet
 
